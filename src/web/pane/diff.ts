@@ -70,42 +70,43 @@ export interface SelectedLines {
   lines: string[];
 }
 
-/** 選んだ文字がかかっている diff の行。1 つのファイルの中だけを扱う。 */
-export function selectedLines(
-  selection = window.getSelection(),
-): SelectedLines | null {
+/** 選んだ文字がかかっている diff の行の要素。1 つのファイルの中だけを扱う。 */
+export function selectedRows(selection = window.getSelection()): Element[] {
   if (!selection || selection.isCollapsed || selection.rangeCount === 0)
-    return null;
+    return [];
   const range = selection.getRangeAt(0);
   const node = range.startContainer;
   const start = node instanceof Element ? node : node.parentElement;
   const view = start?.closest<HTMLElement>(".diff");
-  if (!view?.dataset.path) return null;
-  const chosen = [...view.querySelectorAll(".line")]
-    .filter((row) => {
-      if (!range.intersectsNode(row)) return false;
-      // 行の端に触れただけで、文字を 1 つも選んでいない行は除く
-      const part = document.createRange();
-      part.selectNodeContents(row);
-      if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0)
-        part.setStart(range.startContainer, range.startOffset);
-      if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0)
-        part.setEnd(range.endContainer, range.endOffset);
-      return part.toString() !== "";
-    })
-    .flatMap((row) => parsed.get(row) ?? []);
-  const numbers = (side: "old" | "new") =>
-    chosen.flatMap((line) => line[side] ?? []);
-  const side = numbers("new").length > 0 ? "new" : "old";
-  const [from, to] = [numbers(side).at(0), numbers(side).at(-1)];
+  if (!view) return [];
+  return [...view.querySelectorAll(".line")].filter((row) => {
+    if (!range.intersectsNode(row)) return false;
+    // 行の端に触れただけで、文字を 1 つも選んでいない行は除く
+    const part = document.createRange();
+    part.selectNodeContents(row);
+    if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0)
+      part.setStart(range.startContainer, range.startOffset);
+    if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0)
+      part.setEnd(range.endContainer, range.endOffset);
+    return part.toString() !== "";
+  });
+}
+
+/** 選んだ行の場所。消した行があって足した行がなければ、変更前の行として扱う。 */
+export function selectedLines(
+  selection = window.getSelection(),
+): SelectedLines | null {
+  const rows = selectedRows(selection);
+  const path = rows[0]?.closest<HTMLElement>(".diff")?.dataset.path;
+  if (!path) return null;
+  const chosen = rows.flatMap((row) => parsed.get(row) ?? []);
+  const has = (kind: DiffLine["kind"]) =>
+    chosen.some((line) => line.kind === kind);
+  const side = has("removed") && !has("added") ? "old" : "new";
+  const numbers = chosen.flatMap((line) => line[side] ?? []);
+  const [from, to] = [numbers.at(0), numbers.at(-1)];
   if (from === undefined || to === undefined) return null;
-  return {
-    path: view.dataset.path,
-    side,
-    from,
-    to,
-    lines: chosen.map(({ text }) => text),
-  };
+  return { path, side, from, to, lines: chosen.map(({ text }) => text) };
 }
 
 /** diff の 1 行の場所。行番号のない行では null。 */

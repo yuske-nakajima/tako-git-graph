@@ -1,29 +1,20 @@
 import type { ChoiceGroup, RepositoryChoice } from "../../messages.js";
 import { messages } from "../language.js";
+import {
+  choiceTexts,
+  groupOf,
+  matchChoices,
+  nameText,
+  pathText,
+} from "./choices.js";
 import { element, isComposing } from "./dom.js";
 import { reasonOf } from "./request.js";
 
 const GROUPS: ChoiceGroup[] = ["session", "recent", "nearby"];
 
-/** 場所は後ろのほうで見分けるので、長ければ前を省く。bdi がないと、記号の並びが入れ替わる。 */
-const pathText = (path: string) =>
-  element("span", { className: "picker-path" }, element("bdi", {}, path));
-
 export interface PickerHandlers {
   load: () => Promise<RepositoryChoice[]>;
   onPick: (path: string) => void;
-}
-
-/** 空白で区切ったすべての文字を、名前、場所、ブランチのどれかに含むもの。 */
-export function matchChoices(
-  choices: readonly RepositoryChoice[],
-  text: string,
-): RepositoryChoice[] {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  return choices.filter(({ name, path, branch }) => {
-    const target = `${name}\n${path}\n${branch ?? ""}`.toLowerCase();
-    return words.every((word) => target.includes(word));
-  });
 }
 
 /** 検索して選ぶ、リポジトリの一覧。 */
@@ -163,30 +154,11 @@ export class Picker {
     return option;
   }
 
-  #choice({ name, path, branch }: RepositoryChoice): HTMLElement {
-    const option = this.#option(
-      path,
-      element("span", { className: "picker-name" }, name),
-      element("span", { className: "picker-branch" }, branch),
-      pathText(path),
-    );
-    if (path === this.#current) option.setAttribute("aria-current", "true");
+  #choice(choice: RepositoryChoice): HTMLElement {
+    const option = this.#option(choice.path, ...choiceTexts(choice));
+    if (choice.path === this.#current)
+      option.setAttribute("aria-current", "true");
     return option;
-  }
-
-  #group(group: ChoiceGroup, items: RepositoryChoice[]): HTMLElement {
-    const label = messages.groups[group];
-    const heading = element("div", { className: "picker-heading" }, label);
-    heading.setAttribute("aria-hidden", "true");
-    const created = element(
-      "div",
-      {},
-      heading,
-      ...items.map((item) => this.#choice(item)),
-    );
-    created.setAttribute("role", "group");
-    created.setAttribute("aria-label", label);
-    return created;
   }
 
   #render(): void {
@@ -195,17 +167,18 @@ export class Picker {
     this.#options = [];
     // 打った場所は、その場所を途中に含むほかの候補より先に選べるようにする
     const typed = text.startsWith("/")
-      ? [
-          this.#option(
-            text,
-            element("span", { className: "picker-name" }, messages.openPath),
-            pathText(text),
-          ),
-        ]
+      ? [this.#option(text, nameText(messages.openPath), pathText(text))]
       : [];
     const groups = GROUPS.flatMap((group) => {
       const items = found.filter((item) => item.group === group);
-      return items.length > 0 ? [this.#group(group, items)] : [];
+      return items.length > 0
+        ? [
+            groupOf(
+              group,
+              items.map((item) => this.#choice(item)),
+            ),
+          ]
+        : [];
     });
     this.#list.replaceChildren(...typed, ...groups);
     this.#status.textContent =

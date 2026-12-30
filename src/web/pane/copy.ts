@@ -10,7 +10,7 @@ import {
   rangeCopies,
   type Sides,
 } from "./copies.js";
-import { contentOf, lineAt, selectedLines } from "./diff.js";
+import { contentOf, lineAt, selectedLines, selectedRows } from "./diff.js";
 import { need } from "./dom.js";
 import type { Files } from "./files.js";
 import { showCopyMenu } from "./menu.js";
@@ -31,30 +31,48 @@ function below(target: Element): Point {
 const pointOf = ({ clientX, clientY }: MouseEvent, target: Element): Point =>
   clientX !== 0 || clientY !== 0 ? { x: clientX, y: clientY } : below(target);
 
-/** コミットか範囲の項目。 */
+/** コミットか範囲の項目。コミットの変更を親と比べていれば、その範囲も添える。 */
 async function placeCopies(
   app: App,
   { repository, id, from }: Place,
-): Promise<CopyItem[]> {
+  parent: string | null,
+): Promise<CopyItem[][]> {
   const { web } = app;
-  if (from) return rangeCopies(from, id, web);
+  if (from) return [rangeCopies(from, id, web)];
   const refs = app.model.info?.refs ?? [];
   // 一覧には件名しかない。読めなくても、ほかの項目は写せる
   const { message } = await request<{ message: string | null }>("/message", {
     repository,
     id,
   }).catch(() => ({ message: null }));
-  return commitCopies({ id, message }, refs, web);
+  return [
+    commitCopies({ id, message }, refs, web),
+    parent ? rangeCopies(parent, id, web) : [],
+  ];
 }
 
-/** 求められた回数。読んでいる間に別のメニューを求められたら、古いほうを出さない。 */
-let latest = 0;
+/** ほかの操作を始めたとみなすもの。 */
+const ACTIONS = ["pointerdown", "keydown", "wheel"];
+let cancel = () => {};
 
-async function showPlace(app: App, place: Place, point: Point): Promise<void> {
-  const turn = ++latest;
-  const items = await placeCopies(app, place);
-  if (turn === latest && place.repository === app.model.repository)
-    showCopyMenu([items], point);
+/** 読んでいる間にほかの操作を始めたら、メニューを出さない。 */
+async function showPlace(
+  app: App,
+  place: Place,
+  point: Point,
+  parent: string | null = null,
+): Promise<void> {
+  cancel();
+  const abort = new AbortController();
+  const { signal } = abort;
+  cancel = () => abort.abort();
+  for (const type of ACTIONS)
+    document.addEventListener(type, cancel, { capture: true, signal });
+  window.addEventListener("blur", cancel, { signal });
+  const groups = await placeCopies(app, place, parent);
+  if (signal.aborted) return;
+  abort.abort();
+  if (place.repository === app.model.repository) showCopyMenu(groups, point);
 }
 
 /** diff の行の項目。選んだ行の外を押したら、押した行を対象にする。 */
@@ -69,8 +87,7 @@ function linesOf(
   const row = target.closest(".line");
   const selected = selectedLines();
   const isSelected =
-    selected?.path === file.path &&
-    (!row || window.getSelection()?.containsNode(row, true));
+    selected?.path === file.path && (!row || selectedRows().includes(row));
   const lines = isSelected ? selected : row && lineAt(row);
   if (!lines) return [];
   const text = contentOf(lines);
@@ -89,7 +106,7 @@ function showFile(app: App, target: Element, point: Point): boolean {
   const sides = files.sides.new
     ? files.sides
     : { old: app.model.info?.head.commit ?? null, new: null };
-  latest += 1;
+  cancel();
   showCopyMenu(
     [linesOf(files, target, sides, app.web), fileCopies(file, sides, app.web)],
     point,
@@ -99,8 +116,10 @@ function showFile(app: App, target: Element, point: Point): boolean {
 
 /** 詳細の見出しのボタンから開く。 */
 export function showDetailCopies(app: App, button: HTMLElement): void {
-  const place = app.detail.asked;
-  if (place) void showPlace(app, place, below(button));
+  const { place, asked } = app.detail;
+  if (!place) return;
+  const parent = place.from ? null : (asked?.from ?? null);
+  void showPlace(app, place, below(button), parent);
 }
 
 /** 右クリックと、ファイルごとのボタンで、コピーのメニューを開く。 */

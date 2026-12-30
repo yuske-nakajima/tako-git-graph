@@ -61,6 +61,27 @@ describe("選ぶ候補", () => {
     ]);
   });
 
+  it("本体が proj/.git の bare でも、proj と同じ階層を見る", async () => {
+    const { repositories } = start();
+    const parent = temporaryDirectory();
+    const source = createIn(parent, "other");
+    source.commit("root");
+    const bare = path.join(parent, "proj", ".git");
+    source.git("clone", "--quiet", "--bare", source.path, bare);
+    const tree = path.join(parent, "proj", "side");
+    source.git(
+      `--git-dir=${bare}`,
+      "worktree",
+      "add",
+      "-q",
+      "-b",
+      "side",
+      tree,
+    );
+    const found = await repositories.choices(null, null, tree);
+    expect(found.map(({ path: place }) => place)).toContain(source.path);
+  });
+
   it("ホームの直下は見て回らない", async () => {
     const { repositories } = start();
     const home = temporaryDirectory();

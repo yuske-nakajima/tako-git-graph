@@ -722,4 +722,95 @@ describe("コピーと選び直し", () => {
       next.path,
     );
   });
+
+  /** 1 行目を残し、2 行目を消したコミットの diff を開く。 */
+  async function openRemoved() {
+    const app = await createApp();
+    const git = TestRepository.create();
+    git.write("a.txt", "one\ntwo\nthree\n");
+    git.git("add", ".");
+    const first = git.commit("first");
+    git.write("a.txt", "one\nthree\n");
+    git.git("add", ".");
+    const second = git.commit("second");
+    await app.open(git.path);
+    await pick(app, second, false);
+    await vi.waitFor(async () =>
+      expect(await app.detail.openFile("a.txt")).not.toBeNull(),
+    );
+    const lines = [
+      ...document.querySelectorAll<HTMLElement>(
+        '.line:not([data-kind="hunk"])',
+      ),
+    ];
+    const choose = (from: number, to: number, end: number) => {
+      const range = document.createRange();
+      range.setStart(lines[from]?.firstChild as Node, 0);
+      range.setEnd(lines[to]?.firstChild as Node, end);
+      const selection = getSelection();
+      selection?.removeAllRanges();
+      selection?.addRange(range);
+    };
+    return { first, second, lines, choose };
+  }
+
+  it("消した行と変わっていない行を選ぶと、変更前の行として写す", async () => {
+    const { first, lines, choose } = await openRemoved();
+    choose(0, 1, 4);
+    rightClick(lines[0]);
+    expect(items()[0]).toBe(`${first.slice(0, 8)}:a.txt:1-2`);
+    expect(items()).toContain("one\ntwo");
+  });
+
+  it("選択の端が触れただけの行を押したら、押した行を写す", async () => {
+    const { second, lines, choose } = await openRemoved();
+    choose(0, 2, 0);
+    rightClick(lines[2]);
+    expect(items()[0]).toBe(`${second.slice(0, 8)}:a.txt:2`);
+    expect(items()).toContain("three");
+  });
+
+  it("比べる親を選び直しても、コミットの項目が残る", async () => {
+    const app = await createApp();
+    const git = TestRepository.create();
+    const root = git.commit("root");
+    const side = git.commitTree("side", root);
+    const other = git.commitTree("other", root);
+    const merge = git.commitTree("merge", side, other);
+    git.git("update-ref", "refs/heads/main", merge);
+    await app.open(git.path);
+    await pick(app, merge, false);
+    const select = () =>
+      document.querySelector<HTMLSelectElement>("#detail .body select");
+    await vi.waitFor(() => expect(select()).not.toBeNull());
+    (select() as HTMLSelectElement).value = other;
+    select()?.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(app.detail.asked?.from).toBe(other));
+    [...document.querySelectorAll<HTMLElement>("#detail header button")]
+      .find(({ textContent }) => textContent === "▾")
+      ?.click();
+    await vi.waitFor(() => expect(items()[0]).toBe(merge));
+    expect(items()).toContain("merge");
+    expect(items()).toContain(`${other}..${merge}`);
+  });
+
+  it("メニューを待つ間に別の操作をしたら、開かない", async () => {
+    const app = await createApp();
+    const git = TestRepository.create();
+    const id = git.commit("first");
+    await app.open(git.path);
+    let release = () => {};
+    hold = (route) =>
+      route.startsWith("/message")
+        ? new Promise<void>((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    rightClick(row(id));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    input(0).dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(items()).toEqual([]);
+  });
 });

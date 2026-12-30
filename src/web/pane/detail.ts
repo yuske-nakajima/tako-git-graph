@@ -62,6 +62,11 @@ export class Detail {
     });
   }
 
+  /** 選んだ場所。 */
+  get place(): Place | null {
+    return this.#place;
+  }
+
   get files(): Files | null {
     return this.#files;
   }

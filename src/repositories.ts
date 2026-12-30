@@ -95,10 +95,13 @@ export class Repositories {
   }
 
   /** 同じ階層にあるもの。worktree は離れた場所にも作れるので、本体の階層を見る。 */
-  async #near(place: string): Promise<RepositoryInfo[]> {
-    const [main] = await listWorktrees(place).catch(() => []);
+  async #near(base: string): Promise<RepositoryInfo[]> {
+    const [main] = await listWorktrees(base).catch(() => []);
     if (!main) return [];
-    const parent = path.dirname(main.path);
+    // bare の本体は、作業ツリーと同じ場所の .git に置かれることがある
+    const place =
+      path.basename(main.path) === ".git" ? path.dirname(main.path) : main.path;
+    const parent = path.dirname(place);
     // ホームの直下を見ると、macOS が書類などへのアクセスの許可を求める
     if (parent === os.homedir() || parent === path.dirname(parent)) return [];
     const items = await listChildren(parent);
