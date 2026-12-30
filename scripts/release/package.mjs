@@ -1,6 +1,6 @@
 /** 公開するパッケージ。required は、tarball に必ず入れるファイル。 */
 export const PACKAGE = {
-  name: "@yuske-nakajima/tako-example",
+  name: "@yuske-nakajima/tako-git-graph",
   required: [
     "dist/cli.js",
     "dist/web/pane/index.html",

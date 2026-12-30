@@ -1,7 +1,7 @@
 {
-  "name": "example",
+  "name": "git-graph",
   "version": "0.1.0",
-  "description": "An example plugin for tako: one tool, one view in the conversation, and one page in the pane.",
+  "description": "A git graph for tako: see how commits connect, read their diffs, and point at them with Claude.",
   "author": {
     "name": "yuske-nakajima"
   }
