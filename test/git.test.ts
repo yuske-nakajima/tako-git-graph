@@ -9,20 +9,17 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  compareCommits,
-  MAX_PATCH_BYTES,
-  readChanges,
-  readCommit,
-  readDiff,
-} from "../src/git/diff.js";
-import { History, listRefs, searchCommits } from "../src/git/log.js";
+import { compareCommits, readChanges, readCommit } from "../src/git/commit.js";
+import { MAX_PATCH_BYTES, readDiff } from "../src/git/diff.js";
+import { History } from "../src/git/log.js";
+import { listRefs } from "../src/git/refs.js";
 import {
   listChildren,
   listWorktrees,
   openRepository,
   resolveCommit,
 } from "../src/git/repository.js";
+import { searchCommits } from "../src/git/search.js";
 import { TestRepository, temporaryDirectory } from "./repository.js";
 
 afterEach(() => vi.unstubAllEnvs());

@@ -55,7 +55,7 @@ export function askText(
 export function createAsk(
   getPlace: () => Place | null,
   getLines: () => SelectedLines | null,
-): HTMLElement {
+): { element: HTMLElement; reset: () => void } {
   const input = element("textarea");
   input.rows = 1;
   input.placeholder = messages.askPlaceholder;
@@ -90,5 +90,12 @@ export function createAsk(
     event.preventDefault();
     void send();
   });
-  return element("div", { className: "ask" }, input, ask, status);
+  return {
+    element: element("div", { className: "ask" }, input, ask, status),
+    /** 選んだ場所が変わった。前の場所の行と知らせを残さない。 */
+    reset: () => {
+      lines = null;
+      status.textContent = messages.askHint;
+    },
+  };
 }

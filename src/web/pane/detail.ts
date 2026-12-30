@@ -4,8 +4,9 @@ import {
   type Comparison,
   type FileList,
 } from "../../messages.js";
-import { dateText, messages } from "../language.js";
+import { messages } from "../language.js";
 import { createAsk, type Place } from "./ask.js";
+import { describeCommit } from "./describe.js";
 import { selectedLines } from "./diff.js";
 import { button, element, need, shortId } from "./dom.js";
 import { Files } from "./files.js";
@@ -22,6 +23,7 @@ export class Detail {
   readonly #title = element("strong");
   readonly #copy = button(messages.copyHash, () => void this.#copyHash());
   readonly #body = element("div", { className: "body" });
+  readonly #ask = createAsk(() => this.#place, selectedLines);
   #files: Files | null = null;
   #place: Place | null = null;
   #turn = 0;
@@ -38,7 +40,7 @@ export class Detail {
         button("×", handlers.onClose, { name: messages.close }),
       ),
       this.#body,
-      createAsk(() => this.#place, selectedLines),
+      this.#ask.element,
     );
     this.#panel.addEventListener("keydown", (event) => {
       if (event.key === "Escape") handlers.onClose();
@@ -82,7 +84,10 @@ export class Detail {
         : place.from
           ? messages.range(shortId(place.from), shortId(place.id))
           : shortId(place.id);
-    if (!same) this.#body.replaceChildren();
+    if (!same) {
+      this.#ask.reset();
+      this.#body.replaceChildren();
+    }
     this.#loading = this.#load(place, opened ?? new Set(), same);
     return this.#loading;
   }
@@ -132,46 +137,14 @@ export class Detail {
     }
     const commit = await request<CommitDetail>("/commit", { repository, id });
     return [
-      this.#describe(repository, commit),
+      describeCommit(
+        commit,
+        this.handlers.onJump,
+        commit.parents.length > 1
+          ? this.#parentChoice(repository, commit)
+          : null,
+      ),
       new Files(commit, { repository, to: id }, opened),
-    ];
-  }
-
-  #describe(repository: string, commit: CommitDetail): HTMLElement[] {
-    const person = (label: string, name: string, time: number) =>
-      element(
-        "p",
-        { className: "person" },
-        element("span", { className: "hint" }, label),
-        element("span", {}, name),
-        element("time", { className: "hint" }, dateText(time)),
-      );
-    const parents = element(
-      "p",
-      { className: "parents" },
-      element("span", { className: "hint" }, messages.parents),
-      ...commit.parents.map((id) =>
-        button(shortId(id), () => this.handlers.onJump(id)),
-      ),
-    );
-    return [
-      element("pre", { className: "message" }, commit.message),
-      person(
-        messages.authored,
-        `${commit.author} <${commit.email}>`,
-        commit.time,
-      ),
-      ...(commit.committer !== commit.author ||
-      commit.committedAt !== commit.time
-        ? [person(messages.committed, commit.committer, commit.committedAt)]
-        : []),
-      ...(commit.parents.length > 0 ? [parents] : []),
-      ...(commit.parents.length > 1
-        ? [this.#parentChoice(repository, commit)]
-        : []),
-      ...(commit.boundary
-        ? [element("p", { className: "hint" }, messages.boundary)]
-        : []),
     ];
   }
 

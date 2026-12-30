@@ -1,6 +1,6 @@
 import type P5 from "p5";
-import type { GraphRow } from "../../layout.js";
 import { type Camera, LANE } from "./camera.js";
+import { type Scene, tracePath } from "./scene.js";
 
 declare global {
   interface Window {
@@ -9,32 +9,9 @@ declare global {
   }
 }
 
-/** 線の色の数。style.css の --lane-0 からの変数の数と合わせる。 */
+/** 線の色の数。lanes.css の --lane-0 からの変数の数と合わせる。 */
 const LANE_COLORS = 8;
 const NODE = 4.5;
-
-/** 光らせているコミット。 */
-export interface Spotlight {
-  row: number;
-  style: "pulse" | "trace" | "zoom";
-  /** 動きの進み具合。0 から 1。 */
-  progress: number;
-}
-
-export interface Scene {
-  rows: readonly GraphRow[];
-  selected: number;
-  /** 範囲の始まり。なければ -1。 */
-  from: number;
-  /** 選んだ印の大きさ。0 から 1。 */
-  mark: number;
-  head: number;
-  /** コミット前の変更の行。なければ -1。 */
-  changes: number;
-  /** 複数の親を持つ行か。 */
-  isMerge: (row: number) => boolean;
-  spotlight: Spotlight | null;
-}
 
 /** グラフの線と点を、見えている範囲だけ描く。 */
 export class Canvas {
@@ -184,20 +161,7 @@ export class Canvas {
   #drawTrace(p: P5): void {
     const { rows, spotlight } = this.scene;
     if (spotlight?.style !== "trace") return;
-    const start = rows[spotlight.row];
-    const parent = start?.strands.find(({ from }) => from === start.column);
-    if (!start || !parent) return;
-    const path: { row: number; from: number; to: number }[] = [];
-    let { column } = start;
-    for (let row = spotlight.row; row < rows.length; row += 1) {
-      if (row > spotlight.row && rows[row]?.id === parent.parent) break;
-      const strand = rows[row]?.strands.find(
-        (item) => item.from === column && item.parent === parent.parent,
-      );
-      if (!strand) break;
-      path.push({ row, from: strand.from, to: strand.to });
-      column = strand.to;
-    }
+    const path = tracePath(rows, spotlight.row);
     p.noFill();
     p.stroke(this.#brand as P5.Color);
     p.strokeWeight(Math.max(3, 4 * this.camera.scale));

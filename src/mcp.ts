@@ -2,14 +2,12 @@ import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { dataDirectory } from "./data-directory.js";
-import {
-  compareCommits,
-  readChanges,
-  readCommit,
-  readDiff,
-} from "./git/diff.js";
-import { History, listRefs, readHead, searchCommits } from "./git/log.js";
+import { compareCommits, readChanges, readCommit } from "./git/commit.js";
+import { readDiff } from "./git/diff.js";
+import { History } from "./git/log.js";
+import { listRefs, readHead } from "./git/refs.js";
 import { openRepository, resolveCommit } from "./git/repository.js";
+import { searchCommits } from "./git/search.js";
 import { VERSION } from "./package-info.js";
 import { Places } from "./places.js";
 

@@ -8,7 +8,9 @@ import { Graph, type Selection } from "./graph.js";
 import { type Location, writeLocation } from "./location.js";
 import { type Filter, Model } from "./model.js";
 import { reasonOf, request } from "./request.js";
+import { emptyText, statusText } from "./status.js";
 import { Toolbar } from "./toolbar.js";
+import { Updates } from "./updates.js";
 
 /** グラフ、詳細、上の欄をつなぐ。 */
 export class App {
@@ -25,9 +27,16 @@ export class App {
     repositories: [],
   };
   session: string | null = null;
-  #events: EventSource | null = null;
-  #refreshing: Promise<void> | null = null;
-  #again = false;
+  readonly #updates = new Updates({
+    onUpdate: async () => {
+      if (!(await this.model.refresh())) return;
+      this.#show(true);
+      if (this.graph.selection?.id === CHANGES_ID) this.#showDetail();
+    },
+    onError: (error) => this.fail(error),
+    onConnection: (isConnected) =>
+      this.notify(isConnected ? null : messages.disconnected),
+  });
 
   constructor() {
     this.graph = new Graph(this.model, {
@@ -79,24 +88,9 @@ export class App {
   }
 
   #showStatus(): void {
-    const { info, rows, filtering, truncated, done } = this.model;
-    const count = rows.commits.length - (rows.indexOf(CHANGES_ID) >= 0 ? 1 : 0);
-    need("status").textContent = !info
-      ? ""
-      : [
-          filtering
-            ? messages.found(count, truncated)
-            : messages.loaded(count, done),
-          info.shallow ? messages.shallow : "",
-        ]
-          .filter(Boolean)
-          .join(" · ");
-    this.#empty.hidden = rows.commits.length > 0;
-    this.#empty.textContent = !info
-      ? messages.noRepository
-      : filtering
-        ? messages.noMatches
-        : messages.noCommits;
+    need("status").textContent = statusText(this.model);
+    this.#empty.hidden = this.model.rows.commits.length > 0;
+    this.#empty.textContent = emptyText(this.model);
   }
 
   /** 読み込んだ履歴を画面に出す。 */
@@ -130,51 +124,14 @@ export class App {
     this.detail.hide();
     this.#toolbar.filter = this.model.filter;
     this.#show(false);
-    this.#watch(path);
+    this.#updates.watch(path);
     this.#locate(replace);
     await this.listRepositories();
   }
 
-  #watch(repository: string): void {
-    this.#events?.close();
-    const events = new EventSource(
-      `/events?${new URLSearchParams({ repository })}`,
-    );
-    this.#events = events;
-    let lost = false;
-    events.addEventListener("message", () => this.refresh());
-    events.addEventListener("error", () => {
-      if (this.#events !== events) return;
-      lost = true;
-      this.notify(messages.disconnected);
-    });
-    events.addEventListener("open", () => {
-      if (!lost) return;
-      lost = false;
-      this.notify(null);
-      this.refresh();
-    });
-  }
-
-  /** 続けて届いた変化は、まとめて 1 度だけ読み直す。 */
+  /** リポジトリの変化に合わせて読み直す。 */
   refresh(): void {
-    if (this.#refreshing) {
-      this.#again = true;
-      return;
-    }
-    this.#refreshing = (async () => {
-      do {
-        this.#again = false;
-        if (await this.model.refresh()) {
-          this.#show(true);
-          if (this.graph.selection?.id === CHANGES_ID) this.#showDetail();
-        }
-      } while (this.#again);
-    })()
-      .catch((error) => this.fail(error))
-      .finally(() => {
-        this.#refreshing = null;
-      });
+    this.#updates.request();
   }
 
   async filter(filter: Filter, replace = true): Promise<void> {

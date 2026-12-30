@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { listChanges } from "./git/changes.js";
-import { listRefs, readHead } from "./git/log.js";
+import { listRefs, readHead } from "./git/refs.js";
 import type { Repository } from "./git/repository.js";
 
 const INTERVAL_MS = 1500;

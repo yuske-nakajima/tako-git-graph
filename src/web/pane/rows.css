@@ -1,0 +1,95 @@
+#list > [role="option"] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  padding: 0 var(--tako-space-sm);
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#list > [role="option"]:hover {
+  background: var(--tako-color-surface);
+}
+
+#list > [aria-selected="true"] {
+  background: color-mix(in srgb, var(--tako-color-brand) 16%, transparent);
+}
+
+#list.compact > [role="option"] > * {
+  visibility: hidden;
+}
+
+.subject {
+  flex: 1 1 0;
+  min-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-changes] .subject {
+  color: var(--tako-color-text-muted);
+  font-style: italic;
+}
+
+.author {
+  flex: 0 1 auto;
+  max-width: 120px;
+  overflow: hidden;
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+  text-overflow: ellipsis;
+}
+
+[role="option"] time {
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+.badge {
+  flex: 0 1 auto;
+  max-width: 160px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-full);
+  background: var(--tako-color-background);
+  font-size: var(--tako-font-size-sm);
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+
+.badge[data-kind="head"] {
+  border-color: var(--tako-color-brand);
+  background: var(--tako-color-brand);
+  color: var(--tako-color-on-brand);
+}
+
+.badge[data-kind="branch"] {
+  border-color: var(--tako-color-brand);
+  color: var(--tako-color-brand);
+}
+
+.badge[data-kind="remote"] {
+  border-style: dashed;
+  color: var(--tako-color-text-muted);
+}
+
+.badge[data-kind="tag"] {
+  border-color: var(--tako-color-warning);
+  border-radius: var(--tako-radius-sm);
+  color: var(--tako-color-warning);
+}
+
+/* 狭い幅では、件名を読めるように、作者と日時を隠す */
+@media (max-width: 560px) {
+  .author,
+  [role="option"] time {
+    display: none;
+  }
+}

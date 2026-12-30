@@ -1,16 +1,17 @@
-import { motion, showTakoHighlight } from "@yuske-nakajima/tako-plugin-kit";
+import { motion } from "@yuske-nakajima/tako-plugin-kit";
 import { animate, cubicBezier } from "animejs";
 import { CHANGES_ID } from "../../messages.js";
 import { Camera, ROW } from "./camera.js";
-import { Canvas, type Scene, type Spotlight } from "./canvas.js";
+import { Canvas } from "./canvas.js";
 import { need } from "./dom.js";
 import { listenGestures } from "./gestures.js";
+import { Light } from "./light.js";
 import type { Model } from "./model.js";
 import { RowList } from "./rows.js";
+import type { Scene, Spotlight } from "./scene.js";
 
 /** 端に近づいたら続きを読む行数。 */
 const AHEAD = 300;
-const SPOTLIGHT_MS = 2400;
 
 export interface Selection {
   id: string;
@@ -30,11 +31,11 @@ export class Graph {
   selection: Selection | null = null;
   readonly #viewport = need("viewport");
   readonly #anchor = need("spotlight");
+  readonly #light: Light;
   readonly #canvas: Canvas;
   readonly #list: RowList;
   readonly #scene: Scene;
   #loading = false;
-  #removeBubble: (() => void) | null = null;
 
   constructor(
     private readonly model: Model,
@@ -51,6 +52,9 @@ export class Graph {
       spotlight: null,
     };
     this.#canvas = new Canvas(need("gutter"), this.camera, this.#scene);
+    this.#light = new Light(this.#anchor, this.#scene, () =>
+      this.#canvas.redraw(),
+    );
     this.#list = new RowList(need("list"), this.camera, model);
     listenGestures(this.#viewport, this.camera, handlers);
     new ResizeObserver(() => this.#measure()).observe(this.#viewport);
@@ -73,7 +77,7 @@ export class Graph {
   /** 中身を入れ替えて描く。anchor の行を、画面の同じ高さに保つ。 */
   update(keep: boolean): void {
     const anchor = keep ? this.#anchorRow() : null;
-    if (!keep) this.#spotlightOff();
+    if (!keep) this.#light.off();
     this.#list.reset();
     this.#sync();
     const { rows } = this.model;
@@ -127,7 +131,7 @@ export class Graph {
 
   select(selection: Selection | null): void {
     const changed = selection?.id !== this.selection?.id;
-    this.#spotlightOff();
+    this.#light.off();
     this.selection = selection;
     this.#syncSelection();
     if (changed && selection && !this.camera.reducedMotion) {
@@ -153,40 +157,11 @@ export class Graph {
     await this.camera.flyTo(row, column, options);
   }
 
-  #spotlightOff(): void {
-    this.#removeBubble?.();
-    this.#removeBubble = null;
-    this.#scene.spotlight = null;
-  }
-
   /** 選んでいるコミットを光らせ、説明を添える。 */
   spotlight(style: Spotlight["style"], message: string | null): void {
-    this.#spotlightOff();
-    const { selected } = this.#scene;
-    if (selected < 0) return;
-    const { reducedMotion } = this.camera;
-    if (!reducedMotion) {
-      const spotlight: Spotlight = { row: selected, style, progress: 0 };
-      this.#scene.spotlight = spotlight;
-      animate(spotlight, {
-        progress: 1,
-        duration: style === "zoom" ? motion.duration.long : SPOTLIGHT_MS,
-        ease: style === "pulse" ? "linear" : "inOut(2)",
-        onUpdate: () => this.#canvas.redraw(),
-        onComplete: () => {
-          if (this.#scene.spotlight !== spotlight || style === "trace") return;
-          this.#scene.spotlight = null;
-          this.#canvas.redraw();
-        },
-      });
-    }
+    if (this.#scene.selected < 0) return;
+    this.#light.on(style, message, this.camera.reducedMotion);
     this.render();
-    this.#removeBubble = showTakoHighlight(this.#anchor, {
-      style,
-      message,
-      reducedMotion,
-      duration: 6000,
-    });
   }
 
   render(): void {

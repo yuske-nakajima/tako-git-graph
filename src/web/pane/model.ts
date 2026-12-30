@@ -1,11 +1,10 @@
-import { GraphLayout } from "../../layout.js";
 import {
   CHANGES_ID,
-  type GraphCommit,
   type GraphPage,
   type GraphStart,
   type SearchResult,
 } from "../../messages.js";
+import { Rows } from "./commits.js";
 import { codeOf, request } from "./request.js";
 
 const PAGE = 2000;
@@ -15,26 +14,6 @@ const EXTRA = 200;
 export interface Filter {
   text: string;
   path: string;
-}
-
-/** 画面に並べるコミット。 */
-export class Rows {
-  readonly commits: GraphCommit[] = [];
-  readonly graph = new GraphLayout();
-  readonly #positions = new Map<string, number>();
-
-  append(commits: readonly GraphCommit[]): void {
-    for (const commit of commits) {
-      this.#positions.set(commit.id, this.commits.length);
-      this.commits.push(commit);
-    }
-    this.graph.add(commits);
-  }
-
-  /** @returns なければ -1 */
-  indexOf(id: string): number {
-    return this.#positions.get(id) ?? -1;
-  }
 }
 
 type Info = Omit<GraphStart, "commits" | "done">;
