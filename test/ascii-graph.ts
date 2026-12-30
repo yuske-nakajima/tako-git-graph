@@ -5,6 +5,16 @@ interface Line {
   from: "star" | "left" | "other";
 }
 
+/** 読めなかった行までの絵。git の版で描き方が違うときに、見比べられるようにする。 */
+function around(output: string, last: string): string {
+  const lines = output.split("\n");
+  const end = lines.indexOf(last) + 1;
+  return lines
+    .slice(Math.max(0, end - 16), end + 4)
+    .map((line) => line.replace(/([0-9a-f]{8})[0-9a-f]{32}/, "$1"))
+    .join("\n");
+}
+
 /**
  * `git log --graph` の文字の絵から、子と親のつながりを読み取る。
  * 線を 1 行ずつ下へたどり、当たったコミットを親とする。
@@ -28,7 +38,9 @@ export function readAsciiGraph(output: string): Map<string, Set<string>> {
       const right = drawing[column + 1] === "\\";
       const left = drawing[column - 1] === "/";
       if (!straight && !right && !left)
-        throw new Error(`線の先がありません (${column} 列): ${text}`);
+        throw new Error(
+          `線の先がありません (${column} 列): ${text}\n${around(output, text)}`,
+        );
       // `|_|/` は、間の線をまたいで左へ長く伸びる
       let end = column - 1;
       while (drawing[end - 2] === "_") end -= 2;
