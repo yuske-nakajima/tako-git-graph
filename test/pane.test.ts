@@ -593,6 +593,63 @@ describe("読み込んだ履歴", () => {
     expect(model.rows.indexOf("c8")).toBe(9);
   });
 
+  it("更新を待つ間に読み足した履歴を、縮めない", async () => {
+    let snapshot = "s1";
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    serve({
+      "/graph": async (query) => {
+        const count = Number(query.get("count"));
+        if (snapshot === "s2" && count > 0) await waiting;
+        return { ...info, snapshot, commits: page(0, count), done: false };
+      },
+      "/position": () => ({ position: 9000 }),
+      "/commits": (query) => ({
+        commits: page(Number(query.get("skip")), Number(query.get("count"))),
+        done: false,
+      }),
+    });
+    const model = new Model();
+    await model.open("/work");
+    snapshot = "s2";
+    const refreshing = model.refresh();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await model.loadUntil("c9000");
+    release();
+    await refreshing;
+    expect(model.info?.snapshot).toBe("s2");
+    expect(model.rows.indexOf("c9000")).toBe(9001);
+  });
+
+  it("次の条件で探し始めたら、前の検索を中断する", async () => {
+    serve({
+      "/graph": () => ({ ...info, commits: page(0, 2), done: true }),
+    });
+    const model = new Model();
+    await model.open("/work");
+    const signals: AbortSignal[] = [];
+    vi.stubGlobal(
+      "fetch",
+      (_: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((resolve, reject) => {
+          signals.push(signal);
+          signal.addEventListener("abort", () => reject(new Error("aborted")));
+          if (signals.length === 2)
+            resolve({
+              ok: true,
+              json: async () => ({ commits: page(1, 1), truncated: false }),
+            });
+        }),
+    );
+    const first = model.search({ text: "a", path: "" });
+    const second = model.search({ text: "ab", path: "" });
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+  });
+
   it("サーバーが並びを忘れていたら、読み直してから探す", async () => {
     let isStale = true;
     const model = new Model();

@@ -65,8 +65,11 @@ export function createHandler({
     response.setHeader("x-content-type-options", "nosniff");
     response.setHeader("referrer-policy", "no-referrer");
     response.setHeader("cache-control", "no-store");
-    if (request.method !== "GET")
-      throw new RequestError(405, "invalid", "GET だけを受け付けます");
+    const isWrite = url.pathname === "/open";
+    if (request.method !== (isWrite ? "POST" : "GET"))
+      throw new RequestError(405, "invalid", "この方法では受け付けません");
+    if (isWrite && request.headers.origin !== url.origin)
+      throw new RequestError(403, "forbidden", "Origin が違います");
     if (url.pathname === "/pane") {
       response
         .writeHead(200, {

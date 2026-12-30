@@ -42,8 +42,13 @@ async function createApp(): Promise<App> {
   });
   const { port } = server.address() as AddressInfo;
   const real = globalThis.fetch;
-  vi.stubGlobal("fetch", async (address: string) => {
-    const response = await real(`http://127.0.0.1:${port}${address}`);
+  vi.stubGlobal("fetch", async (address: string, init?: RequestInit) => {
+    const origin = `http://127.0.0.1:${port}`;
+    // jsdom の signal は、node の fetch に渡せない
+    const response = await real(`${origin}${address}`, {
+      method: init?.method ?? "GET",
+      headers: { origin },
+    });
     await hold?.(address);
     return response;
   });
@@ -272,6 +277,53 @@ describe("詳細の欄", () => {
   });
 });
 
+describe("古い中身を残さない", () => {
+  it("閉じている間に変わったファイルを、開き直したら読み直す", async () => {
+    const app = await createApp();
+    const git = TestRepository.create();
+    git.commit("root");
+    git.write("new.txt", "before\n");
+    await app.open(git.path);
+    await app.pick(CHANGES_ID, false);
+    const row = await app.detail.openFile("new.txt");
+    expect(row?.textContent).toContain("+before");
+    (row as HTMLDetailsElement).open = false;
+    git.write("new.txt", "after\n");
+    await app.detail.show({
+      repository: git.path,
+      id: CHANGES_ID,
+      from: null,
+    });
+    const again = await app.detail.openFile("new.txt");
+    expect(again?.textContent).toContain("+after");
+    expect(again?.textContent).not.toContain("+before");
+  });
+
+  it("比べる親を替えたら、その親との範囲として聞く", async () => {
+    const app = await createApp();
+    const git = TestRepository.create();
+    const root = git.commit("root");
+    const [one, two] = [
+      git.commitTree("one", root),
+      git.commitTree("two", root),
+    ];
+    const merge = git.commitTree("merge", one, two);
+    git.git("reset", "--quiet", "--hard", merge);
+    await app.open(git.path);
+    await app.pick(merge, false);
+    const find = () =>
+      document.querySelector<HTMLSelectElement>("#detail .body select");
+    await expect.poll(find).not.toBeNull();
+    expect(app.detail.asked).toMatchObject({ id: merge, from: null });
+    const select = find() as HTMLSelectElement;
+    select.value = two;
+    select.dispatchEvent(new Event("change"));
+    await expect.poll(() => app.detail.asked?.from).toBe(two);
+    await app.pick(root, false);
+    expect(app.detail.asked).toMatchObject({ id: root, from: null });
+  });
+});
+
 describe("URL の場所", () => {
   const query = (repository: string, commit: string, text = "") =>
     writeLocation({ repository, commit, from: null, text, path: "" });
@@ -328,6 +380,32 @@ describe("失敗の知らせ", () => {
 });
 
 describe("指し示し", () => {
+  it("場所の指定がなければ、セッションのリポジトリを開く", async () => {
+    const app = await createApp();
+    const [mine, other] = [TestRepository.create(), TestRepository.create()];
+    const id = mine.commit("mine");
+    const elsewhere = other.commit("other");
+    await app.open(other.path);
+    app.repositories = { ...app.repositories, current: mine.path };
+    const { point } = await import("../src/web/pane/point.js");
+    const ask = (target: object) =>
+      point(app, {
+        kind: "navigate",
+        target: JSON.stringify(target),
+        style: "pulse",
+        message: null,
+      } as Parameters<typeof point>[1]);
+    expect(await ask({ branch: "main" })).toBe(true);
+    expect(app.model.repository).toBe(mine.path);
+    expect(title()).toBe(id.slice(0, 8));
+    // ハッシュは、見ていたリポジトリのものとも取り違えない
+    await app.open(other.path);
+    expect(await ask({ commit: elsewhere })).toBe(true);
+    expect(app.model.repository).toBe(other.path);
+    expect(await ask({ branch: "none" })).toBe(false);
+    expect(app.model.repository).toBe(other.path);
+  });
+
   it("作ったばかりのブランチを開く", async () => {
     const app = await createApp();
     const git = TestRepository.create();

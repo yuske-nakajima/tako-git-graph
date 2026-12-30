@@ -30,9 +30,11 @@ export class Detail {
   readonly #title = element("strong");
   readonly #copy = button(messages.copyHash, () => void this.#copyHash());
   readonly #body = element("div", { className: "body" });
-  readonly #ask = createAsk(() => this.#place, selectedLines);
+  readonly #ask = createAsk(() => this.asked, selectedLines);
   #files: Files | null = null;
   #place: Place | null = null;
+  /** マージを比べている親。選び直していなければ null。 */
+  #parent: string | null = null;
   #turn = 0;
   #failed = false;
   #loading: Promise<void> = Promise.resolve();
@@ -65,7 +67,15 @@ export class Detail {
     }, 1500);
   }
 
+  /** 会話で聞く場所。比べる親を選び直したら、その親からの範囲にする。 */
+  get asked(): Place | null {
+    return this.#place && this.#parent
+      ? { ...this.#place, from: this.#parent }
+      : this.#place;
+  }
+
   hide(): void {
+    this.#parent = null;
     this.#turn += 1;
     this.#place = null;
     this.#files = null;
@@ -89,6 +99,7 @@ export class Detail {
         : place.from
           ? messages.range(shortId(place.from), shortId(place.id))
           : shortId(place.id);
+    this.#parent = null;
     if (!same) {
       this.#ask.reset();
       this.#body.replaceChildren();
@@ -111,7 +122,15 @@ export class Detail {
       if (turn !== this.#turn) return;
       if (same) {
         // 入れ替えると、選んだ文字と光が消える
-        if (this.#files && files.equals(this.#files)) return;
+        if (this.#files) {
+          // 読んでいる間に開いたり閉じたりしたファイルに合わせる
+          await files.openSame(this.#files);
+          if (turn !== this.#turn) return;
+          if (files.equals(this.#files)) {
+            this.#files.forgetClosed();
+            return;
+          }
+        }
         this.#ask.keep();
       }
       const { scrollTop } = this.#body;
@@ -182,12 +201,19 @@ export class Detail {
     select.addEventListener("change", async () => {
       const [mine, from] = [++turn, select.value];
       const old = this.#files;
+      const known = this.#parent ?? parents[0] ?? from;
       const list = await request<Comparison>("/comparison", {
         repository,
         from,
         to: id,
       }).catch(() => null);
-      if (!list || mine !== turn || this.#files !== old || !old) return;
+      if (mine !== turn || this.#files !== old || !old) return;
+      if (!list) {
+        select.value = known;
+        return;
+      }
+      this.#parent = from === parents[0] ? null : from;
+      this.#ask.reset();
       this.#files = new Files(list, { repository, from, to: id }, new Set());
       old.element.replaceWith(this.#files.element);
     });

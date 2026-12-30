@@ -109,6 +109,21 @@ describe("ツール", () => {
     expect(commit.files).toHaveLength(200);
   });
 
+  it("多すぎるブランチは切り、名前で絞れる", async () => {
+    const git = TestRepository.create();
+    const id = git.commit("root");
+    for (let index = 0; index < 210; index += 1)
+      git.write(`.git/refs/heads/b${index}`, `${id}\n`);
+    const { call } = await connect(git.path);
+    const all = await call("list_branches");
+    expect(all.refs).toHaveLength(200);
+    expect(all.total).toBe(211);
+    expect(await call("list_branches", { name: "B209" })).toMatchObject({
+      refs: [{ name: "b209" }],
+      total: 1,
+    });
+  });
+
   it("誤りの理由を返す", async () => {
     const { call } = await connect(temporaryDirectory());
     expect(await call("list_commits")).toMatchObject({

@@ -4,12 +4,13 @@ import { messages } from "../language.js";
 export async function request<T>(
   path: string,
   query: Record<string, string | number | null | undefined> = {},
+  init: RequestInit = {},
 ): Promise<T> {
   const parameters = new URLSearchParams();
   for (const [name, value] of Object.entries(query))
     if (value !== null && value !== undefined && value !== "")
       parameters.set(name, String(value));
-  const response = await fetch(`${path}?${parameters}`);
+  const response = await fetch(`${path}?${parameters}`, init);
   const value = await response.json();
   if (!response.ok)
     throw Object.assign(new Error(value.message), { code: value.code });

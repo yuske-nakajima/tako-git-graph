@@ -14,7 +14,7 @@ These tools only read. They never change the repository.
 - `list_commits`: commits from every branch. Pass `text` to match the message, author, or start of a hash, and `path` to match a changed file's path
 - `get_commit`: one commit's message, author, dates, parents, and changed files
 - `get_diff`: the patch of a commit (`to`), of a range (`from` and `to`), or of uncommitted changes (neither). Pass `path` when the patch is long
-- `list_branches`: branches, remote branches, tags, and HEAD. Pass `contains` to find the ones that include a commit
+- `list_branches`: branches, remote branches, tags, and HEAD. Pass `contains` to find the ones that include a commit, or `name` to match part of a name
 
 Pass `repository` to read a repository other than the session's.
 
@@ -31,7 +31,7 @@ When you talk about a commit, a branch, or a file's change, call `mcp__tako__poi
 | `{"commit":"1a2b3c4d","path":"src/index.ts"}` | One file's diff. `path` starts at the top of the repository, and also works with a range, a branch, or `changes` |
 | `{"path":"src/index.ts"}` | The latest commit that changed a file |
 
-Add `"repository":"/absolute/path"` to switch the pane to another repository or worktree.
+Without `repository`, a target means the repository in the session's working directory, even when the pane shows another one. Whenever you read with `repository`, or the user sent a place in another repository, add the same `"repository":"/absolute/path"` to the target. The pane switches to it.
 
 ## Places the user selected
 

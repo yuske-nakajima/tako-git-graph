@@ -31,6 +31,7 @@ export class Model {
   #turn = 0;
   /** 読み込み中の open の番。 */
   #opening = 0;
+  #searching = new AbortController();
 
   get filtering(): boolean {
     return this.filter.text !== "" || this.filter.path !== "";
@@ -65,27 +66,30 @@ export class Model {
     this.#loading = null;
   }
 
-  /** 先頭から count 件を読む。サーバーが 1 度に返す数より多ければ、分けて読む。 */
-  async #read(repository: string, count: number): Promise<GraphStart> {
-    const start = await request<GraphStart>("/graph", { repository, count });
-    while (!start.done && start.commits.length < count) {
+  /** count 件に届くまで続きを足す。サーバーが 1 度に返す数には上限がある。 */
+  async #extend(
+    repository: string,
+    start: GraphStart,
+    count: () => number,
+  ): Promise<void> {
+    while (!start.done && start.commits.length < count()) {
       const { commits, done } = await request<GraphPage>("/commits", {
         repository,
         snapshot: start.snapshot,
         skip: start.commits.length,
-        count: count - start.commits.length,
+        count: count() - start.commits.length,
       });
       if (commits.length === 0) break;
       start.commits = start.commits.concat(commits);
       start.done = done;
     }
-    return start;
   }
 
   /** @returns 読んでいる間に別の表示へ移ったら false */
   async open(repository: string): Promise<boolean> {
     const turn = ++this.#turn;
     this.#opening = turn;
+    this.#searching.abort();
     const start = await request<GraphStart>("/graph", {
       repository,
       count: PAGE,
@@ -117,11 +121,17 @@ export class Model {
       now.changes > 0 === info.changes > 0;
     const start = same
       ? null
-      : await this.#read(repository, Math.max(PAGE, this.#loaded));
+      : await request<GraphStart>("/graph", {
+          repository,
+          count: Math.max(PAGE, this.#loaded),
+        });
     const found =
       !same && this.filtering
         ? await this.#find(repository, this.filter)
         : null;
+    // 待つ間に、古い並びのほうで先まで読み足していることがある
+    if (start && turn === this.#turn)
+      await this.#extend(repository, start, () => this.#loaded);
     // 読んでいる間に始まった表示に合わせて、読み直す
     if (turn !== this.#turn)
       return repository === this.repository && this.refresh();
@@ -163,8 +173,12 @@ export class Model {
     return loading;
   }
 
-  #find(repository: string, filter: Filter): Promise<SearchResult> {
-    return request<SearchResult>("/search", { repository, ...filter });
+  #find(
+    repository: string,
+    filter: Filter,
+    init: RequestInit = {},
+  ): Promise<SearchResult> {
+    return request<SearchResult>("/search", { repository, ...filter }, init);
   }
 
   #show({ commits, truncated }: SearchResult): void {
@@ -177,14 +191,23 @@ export class Model {
   async search(filter: Filter): Promise<boolean> {
     if (!this.repository) return false;
     const turn = ++this.#turn;
+    // 使わない検索を残すと、サーバーへの接続を使い切る
+    this.#searching.abort();
+    this.#searching = new AbortController();
+    const { signal } = this.#searching;
     if (filter.text === "" && filter.path === "") {
       this.filter = filter;
       this.truncated = false;
       this.rows = this.#all;
       return true;
     }
-    const found = await this.#find(this.repository, filter);
-    if (turn !== this.#turn) return false;
+    const found = await this.#find(this.repository, filter, { signal }).catch(
+      (error) => {
+        if (signal.aborted) return null;
+        throw error;
+      },
+    );
+    if (!found || turn !== this.#turn) return false;
     this.#turn += 1;
     this.filter = filter;
     this.#show(found);

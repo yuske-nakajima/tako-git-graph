@@ -79,10 +79,13 @@ export async function point(
   const target = parseTarget(request.target);
   if (!target) return false;
   const shown = app.model.repository;
-  // リポジトリの指定がなければ、画面のもの、セッションのものの順に探す
+  const { current } = app.repositories;
+  // ツールは、指定がなければセッションのリポジトリを読む。ハッシュでない名前は、
+  // 画面のリポジトリでは別のものを指しうる
+  const isHash = /^[0-9a-f]{7,64}$/i.test(target.commit ?? "");
   const places = target.repository
     ? [target.repository]
-    : [shown, app.repositories.current];
+    : [current ?? shown, isHash ? shown : null];
   let found = false;
   for (const place of new Set(places)) {
     if (!place) continue;

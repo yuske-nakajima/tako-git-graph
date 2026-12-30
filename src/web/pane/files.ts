@@ -97,24 +97,49 @@ export class Files {
     row.open = true;
     let load = this.#loads.get(path);
     if (!load) {
-      load = this.#load(path, row);
+      const isCurrent = () => this.#loads.get(path) === load;
+      load = this.#load(path, row, isCurrent);
       this.#loads.set(path, load);
     }
     await load;
     return row;
   }
 
-  async #load(path: string, row: HTMLElement): Promise<void> {
+  async #load(
+    path: string,
+    row: HTMLElement,
+    isCurrent: () => boolean,
+  ): Promise<void> {
     row.querySelector(".failed")?.remove();
     try {
       const diff = await request<FileDiff>("/diff", { ...this.query, path });
+      if (!isCurrent()) return;
       this.#diffs.set(path, JSON.stringify(diff));
       row.append(renderDiff(path, diff));
     } catch (error) {
+      if (!isCurrent()) return;
       // 開き直したときに、読み直せるようにする
       this.#loads.delete(path);
       row.append(element("p", { className: "hint failed" }, reasonOf(error)));
     }
+  }
+
+  /** 閉じているファイルの diff を捨て、開き直したときに読み直す。 */
+  forgetClosed(): void {
+    for (const [path, row] of this.#rows) {
+      if (row.open) continue;
+      this.#loads.delete(path);
+      this.#diffs.delete(path);
+      for (const old of row.querySelectorAll(":scope > :not(summary)"))
+        old.remove();
+    }
+  }
+
+  /** ほかの一覧で開いているファイルを、こちらでも開く。 */
+  async openSame({ opened }: Files): Promise<void> {
+    for (const [path, row] of this.#rows)
+      if (!opened.has(path)) row.open = false;
+    await Promise.all([...opened].map((path) => this.open(path)));
   }
 
   /** 一覧も、開いている diff も同じか。 */

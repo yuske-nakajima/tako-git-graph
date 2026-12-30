@@ -64,6 +64,8 @@ export interface GitOptions {
   allow?: number[];
   /** 出力を届いた順に受け取る。false を返すと git を止める。 */
   onData?: (chunk: Buffer) => boolean;
+  /** 中断したら、git を止めて失敗にする。 */
+  signal?: AbortSignal | undefined;
 }
 
 export interface GitOutput {
@@ -79,8 +81,12 @@ export function runGit(
   args: string[],
   options: GitOptions = {},
 ): Promise<GitOutput> {
-  const { input, config = [], limit, allow = [], onData } = options;
+  const { input, config = [], limit, allow = [], onData, signal } = options;
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new GitError("failed", "中断しました"));
+      return;
+    }
     const child = spawn("git", args, {
       cwd: directory,
       env: environment(config),
@@ -96,6 +102,12 @@ export function runGit(
       timedOut = true;
       child.kill("SIGKILL");
     }, TIMEOUT_MS);
+    const abort = () => {
+      child.stdout.destroy();
+      child.stderr.destroy();
+      child.kill("SIGKILL");
+    };
+    signal?.addEventListener("abort", abort);
     const stop = () => {
       stopped = true;
       child.stdout.destroy();
@@ -126,7 +138,9 @@ export function runGit(
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (timedOut)
+      signal?.removeEventListener("abort", abort);
+      if (signal?.aborted) reject(new GitError("failed", "中断しました"));
+      else if (timedOut)
         reject(new GitError("failed", "git の応答に時間がかかりすぎました"));
       else if (stopped && limit === undefined && !onData)
         reject(new GitError("failed", "git の出力が大きすぎます"));

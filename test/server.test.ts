@@ -40,7 +40,12 @@ async function start() {
     );
     return { status: response.status, body: await response.json() };
   };
-  return { origin, port, get, places };
+  const open = (query: Record<string, string>, sender = origin) =>
+    fetch(`${origin}/open?${new URLSearchParams(query)}`, {
+      method: "POST",
+      headers: { origin: sender },
+    });
+  return { origin, port, get, open, places };
 }
 
 function statusOf(
@@ -88,6 +93,20 @@ describe("入口の検証", () => {
     expect(policy).toContain("frame-ancestors http://127.0.0.1:*");
     expect(policy).not.toContain("unsafe-eval");
     expect(await (await fetch(`${origin}/p5.min.js`)).text()).toBe("p5");
+  });
+});
+
+describe("書き込む要求", () => {
+  it("同じ場所からの POST だけを受け、最近の一覧に残す", async () => {
+    const { get, open, places } = await start();
+    const git = TestRepository.create();
+    const query = { repository: git.path };
+    expect((await get("/open", query)).status).toBe(405);
+    expect((await open(query, "http://evil.example")).status).toBe(403);
+    expect((await open(query, "http://127.0.0.1:1")).status).toBe(403);
+    expect(await places.recent()).toEqual([]);
+    expect((await open(query)).status).toBe(200);
+    await expect.poll(() => places.recent()).toEqual([git.path]);
   });
 });
 
@@ -158,12 +177,12 @@ describe("履歴", () => {
 
 describe("リポジトリの一覧", () => {
   it("セッションの場所、直下、最近開いたものを挙げる", async () => {
-    const { get, places } = await start();
+    const { get, open, places } = await start();
     const parent = temporaryDirectory();
     const inner = path.join(parent, "inner");
     new TestRepository(parent).git("init", "--quiet", inner);
     const recent = TestRepository.create();
-    await get("/open", { repository: recent.path });
+    await open({ repository: recent.path });
     await places.setSession("session-1", parent);
     await expect
       .poll(
@@ -185,13 +204,13 @@ describe("リポジトリの一覧", () => {
 
 describe("消えた場所", () => {
   it("セッションの worktree を消しても、一覧を返す", async () => {
-    const { get, places } = await start();
+    const { get, open, places } = await start();
     const git = TestRepository.create();
     git.commit("root");
     const tree = path.join(temporaryDirectory(), "tree");
     git.git("worktree", "add", "--quiet", "-b", "other", tree);
     await places.setSession("session-1", tree);
-    await get("/open", { repository: git.path });
+    await open({ repository: git.path });
     await expect.poll(() => places.recent()).toEqual([git.path]);
     const ask = async () =>
       (await get("/repositories", { session: "session-1" })).body;

@@ -17,13 +17,15 @@ export async function searchCommits(
   directory: string,
   { text = "", path: file = "" }: Search,
   limit = MAX_FOUND,
+  signal?: AbortSignal,
 ): Promise<SearchResult> {
   const [head, refs] = await Promise.all([
     readHead(directory),
     listRefs(directory),
   ]);
   const tips = tipsOf(head, refs);
-  if (tips.length === 0) return { commits: [], truncated: false };
+  if (tips.length === 0 && !signal?.aborted)
+    return { commits: [], truncated: false };
   const wanted = text.trim().toLowerCase();
   const place = file.trim();
   const found: GraphCommit[] = [];
@@ -62,7 +64,7 @@ export async function searchCommits(
         ? ["--", `:(top,icase)*${place.replace(/[\\*?[\]]/g, "\\$&")}*`]
         : []),
     ],
-    { input: `${tips.join("\n")}\n`, onData },
+    { input: `${tips.join("\n")}\n`, onData, signal },
   );
   const commits = found.slice(0, limit);
   const ids = new Set(commits.map(({ id }) => id));

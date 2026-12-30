@@ -117,9 +117,11 @@ export class App {
 
   async open(place: string, replace = false): Promise<void> {
     const opening = ++this.openings;
-    const { path } = await request<{ path: string }>("/open", {
-      repository: place,
-    });
+    const { path } = await request<{ path: string }>(
+      "/open",
+      { repository: place },
+      { method: "POST" },
+    );
     if (opening !== this.openings) return;
     if (path === this.model.repository) {
       this.model.cancelOpen();

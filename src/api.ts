@@ -10,7 +10,7 @@ import {
   type Repository,
   resolveCommit,
 } from "./git/repository.js";
-import { searchCommits } from "./git/search.js";
+import { MAX_FOUND, searchCommits } from "./git/search.js";
 import { readChanges } from "./git/working.js";
 import type { RepositoryInfo, RepositoryList } from "./messages.js";
 import type { Places } from "./places.js";
@@ -27,6 +27,14 @@ export class RequestError extends Error {
   ) {
     super(message);
   }
+}
+
+/** 画面が返事を待つのをやめたら、中断を知らせる。 */
+function closed(response: ServerResponse): AbortSignal {
+  const abort = new AbortController();
+  if (response.destroyed) abort.abort();
+  response.on("close", () => abort.abort());
+  return abort.signal;
 }
 
 export interface ApiParts {
@@ -122,10 +130,12 @@ export function createApi({
           count("count", MAX_COUNT, PAGE_SIZE),
         );
       case "/search":
-        return searchCommits(directory, {
-          text: query("text") ?? "",
-          path: query("path") ?? "",
-        });
+        return searchCommits(
+          directory,
+          { text: query("text") ?? "", path: query("path") ?? "" },
+          MAX_FOUND,
+          closed(response),
+        );
       case "/position":
         return {
           position: await history.position(

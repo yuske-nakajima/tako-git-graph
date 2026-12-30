@@ -21,6 +21,7 @@ import {
   openRepository,
   resolveCommit,
 } from "../src/git/repository.js";
+import { runGit } from "../src/git/run.js";
 import { searchCommits } from "../src/git/search.js";
 import { readChanges } from "../src/git/working.js";
 import { fingerprint } from "../src/watch.js";
@@ -231,6 +232,25 @@ describe("探す", () => {
       [second],
       [],
     ]);
+  });
+});
+
+describe("中断", () => {
+  it("いらなくなったら、git を止める", async () => {
+    const { path: directory } = TestRepository.create();
+    const abort = new AbortController();
+    const options = { signal: abort.signal };
+    // 標準入力を待ち続ける git の代わりに、終わらないコマンドを使う
+    const running = runGit(
+      directory,
+      ["-c", "alias.wait=!sleep 30", "wait"],
+      options,
+    );
+    setTimeout(() => abort.abort(), 100);
+    await expect(running).rejects.toMatchObject({ code: "failed" });
+    await expect(
+      searchCommits(directory, {}, 1, abort.signal),
+    ).rejects.toMatchObject({ code: "failed" });
   });
 });
 

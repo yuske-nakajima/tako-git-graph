@@ -182,11 +182,15 @@ export function createMcpServer(directory = process.cwd()): McpServer {
     {
       title: "List branches",
       description:
-        "Lists branches, remote branches, and tags with the commits they point at, and what HEAD is on. Pass contains to list only those that include a commit.",
-      inputSchema: z.object({ repository, contains: revision.optional() }),
+        "Lists branches, remote branches, and tags with the commits they point at, and what HEAD is on. Pass contains to list only those that include a commit, and name to list only those whose name includes it. refs lists the first 200 of total.",
+      inputSchema: z.object({
+        repository,
+        contains: revision.optional(),
+        name: z.string().max(1000).optional(),
+      }),
       annotations: READ,
     },
-    ({ repository: place, contains }) =>
+    ({ repository: place, contains, name = "" }) =>
       run(async () => {
         const { path: top } = await open(place);
         const id = contains ? await resolveCommit(top, contains) : undefined;
@@ -194,7 +198,16 @@ export function createMcpServer(directory = process.cwd()): McpServer {
           readHead(top),
           listRefs(top, id),
         ]);
-        return { repository: top, head, refs };
+        const wanted = name.toLowerCase();
+        const found = refs.filter((ref) =>
+          ref.name.toLowerCase().includes(wanted),
+        );
+        return {
+          repository: top,
+          head,
+          refs: found.slice(0, MAX_LISTED),
+          total: found.length,
+        };
       }),
   );
   return server;
