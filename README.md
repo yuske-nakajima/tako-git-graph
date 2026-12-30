@@ -20,7 +20,7 @@ Open "Git Graph" from tako's sidebar. It shows the repository in the session's w
 - Shift-click another commit to compare the two
 - Narrow the list by message, author, or hash, or by a file's path
 - Press the repository name at the top left to switch to another one. The list has the worktrees and repositories in the session's directory, the ones you opened or used in earlier sessions, and the ones in the same parent folder. Search by name, path, or branch, or type an absolute path
-- Pick a branch or tag from "Go to" to jump to its commit in the graph. Nothing is checked out. The current branch has a check mark, names are folded at each `/`, version tags are folded by major version, and you can search by name
+- The second box shows the current branch. Pick a branch or tag from it to jump to its commit in the graph. Nothing is checked out. The current branch has a check mark, names are folded at each `/`, version tags are folded by major version, and you can search by name
 - Right-click a commit, a file, or a diff line to copy its hash, message, branch, path, or location such as `a1b2c3d4:src/api.ts:42-50`. Select diff text first to copy a range of lines. If `origin` is on GitHub, you can copy a link too, which works once the commit is pushed
 - Type a question under a commit and press "Ask about this" to send it to the conversation. Select diff lines first to send them too
 

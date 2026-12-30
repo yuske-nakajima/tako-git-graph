@@ -1,7 +1,7 @@
-import type { GraphRef, RefKind } from "../../messages.js";
+import type { GraphRef, Head, RefKind } from "../../messages.js";
 import { messages } from "../language.js";
 import { closestOf, groupOf, includesWords, nameText } from "./choices.js";
-import { element } from "./dom.js";
+import { element, shortId } from "./dom.js";
 import { Dropdown } from "./dropdown.js";
 import { type RefNode, refTree } from "./ref-tree.js";
 
@@ -33,10 +33,6 @@ export class RefPicker {
   readonly #closed = new Set<string>();
 
   constructor(private readonly onPick: (commit: string) => void) {
-    const { button } = this.#dropdown;
-    button.textContent = messages.jumpTo;
-    button.title = messages.jump;
-    button.setAttribute("aria-label", messages.jump);
     this.set([], null);
   }
 
@@ -44,8 +40,20 @@ export class RefPicker {
     return this.#dropdown.element;
   }
 
-  /** @param branch 今のブランチ */
-  set(refs: readonly GraphRef[], branch: string | null): void {
+  /** ボタンに、今のブランチを示す。ブランチから離れていれば、今のコミットを示す。 */
+  #show(head: Head | null): void {
+    const { button } = this.#dropdown;
+    const place = head?.branch ?? (head?.commit && shortId(head.commit));
+    const label = place ? messages.jumpFrom(place) : messages.jump;
+    button.textContent = place || messages.jumpTo;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+  }
+
+  /** @param head 今の位置。リポジトリを開いていなければ null */
+  set(refs: readonly GraphRef[], head: Head | null): void {
+    this.#show(head);
+    const branch = head?.branch ?? null;
     // 作り直すと、押している途中の項目が消えて、押したことが届かない
     const isSame =
       branch === this.#branch &&
@@ -63,7 +71,7 @@ export class RefPicker {
       (option) => option.getAttribute("aria-selected") === "true",
     );
     const key = options[at]?.dataset.key;
-    this.#render(key, at);
+    this.#render(key, at < 0 ? undefined : at);
     // 選んでいた名前が消えたときは、代わりに選んだ項目を見せる
     if (this.#dropdown.options.every(({ dataset }) => dataset.key !== key))
       this.#dropdown.reveal();

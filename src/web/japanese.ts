@@ -12,6 +12,7 @@ export const JAPANESE = {
   },
   jump: "ブランチかタグへ移る",
   jumpTo: "移る先",
+  jumpFrom: (place: string) => `今は ${place}。ブランチかタグへ移る`,
   refSearch: "ブランチ・タグの名前で探す",
   refHint: "↑ ↓ で選び、→ ← で開け閉め、Enter で移ります。",
   noRefs: "当てはまるブランチやタグはありません。",

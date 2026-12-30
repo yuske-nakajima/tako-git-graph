@@ -1,5 +1,6 @@
 import type {
   GraphRef,
+  Head,
   RepositoryChoice,
   RepositoryList,
 } from "../../messages.js";
@@ -88,8 +89,8 @@ export class Toolbar {
     );
   }
 
-  /** @param branch 今のブランチ */
-  setRefs(refs: readonly GraphRef[], branch: string | null): void {
-    this.#refs.set(refs, branch);
+  /** @param head 今の位置。リポジトリを開いていなければ null */
+  setRefs(refs: readonly GraphRef[], head: Head | null): void {
+    this.#refs.set(refs, head);
   }
 }

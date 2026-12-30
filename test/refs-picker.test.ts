@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GraphRef, RefKind } from "../src/messages.js";
+import type { GraphRef, Head, RefKind } from "../src/messages.js";
 import { RefPicker } from "../src/web/pane/ref-picker.js";
 
 const refs = (kind: RefKind, ...names: string[]): GraphRef[] =>
   names.map((name) => ({ kind, name, commit: `id-${name}` }));
+
+const on = (branch: string | null): Head => ({
+  commit: "0123456789abcdef",
+  branch,
+});
 
 afterEach(() => document.body.replaceChildren());
 
@@ -17,7 +22,7 @@ const ALL = [
 function start(branch: string | null = "main") {
   const onPick = vi.fn();
   const picker = new RefPicker(onPick);
-  picker.set(ALL, branch);
+  picker.set(ALL, on(branch));
   document.body.append(picker.element);
   const button = picker.element.querySelector("button") as HTMLButtonElement;
   const input = picker.element.querySelector("input") as HTMLInputElement;
@@ -131,7 +136,7 @@ describe("移る先の一覧", () => {
     press("ArrowDown");
     press("ArrowDown");
     expect(active()).toBe("ui");
-    picker.set([...ALL, ...refs("branch", "feat/new")], "main");
+    picker.set([...ALL, ...refs("branch", "feat/new")], on("main"));
     expect(names()).toContain("new");
     expect(active()).toBe("ui");
   });
@@ -141,7 +146,7 @@ describe("移る先の一覧", () => {
     const before = items();
     picker.set(
       ALL.map((ref) => ({ ...ref })),
-      "main",
+      on("main"),
     );
     expect(items().every((item, index) => item === before[index])).toBe(true);
   });
@@ -153,7 +158,7 @@ describe("移る先の一覧", () => {
     const list = panel.querySelector(".picker-list") as HTMLElement;
     list.scrollTop = 120;
     reveal.mockClear();
-    picker.set([...ALL, ...refs("branch", "new")], "main");
+    picker.set([...ALL, ...refs("branch", "new")], on("main"));
     expect(names()).toContain("new");
     expect(list.scrollTop).toBe(120);
     expect(reveal).not.toHaveBeenCalled();
@@ -171,7 +176,7 @@ describe("移る先の一覧", () => {
     };
     picker.set(
       refs("branch", "fix/domain", "a/main", "main", "a/pre-login", "x/login"),
-      null,
+      on(null),
     );
     expect(pick("MAIN")).toBe("id-main");
     expect(pick("login")).toBe("id-x/login");
@@ -189,15 +194,37 @@ describe("移る先の一覧", () => {
     reveal.mockClear();
     picker.set(
       ALL.filter(({ name }) => name !== "feat/ui"),
-      "main",
+      on("main"),
     );
     expect(active()).toBe("fix");
     expect(reveal).toHaveBeenCalled();
   });
 
+  it("当てはまるものがない間に増えたら、その名前を選ぶ", () => {
+    const { picker, type, press, onPick } = start();
+    type("new-api");
+    picker.set([...ALL, ...refs("remote", "origin/feat/new-api")], on("main"));
+    press("Enter");
+    expect(onPick).toHaveBeenCalledWith("id-origin/feat/new-api");
+  });
+
+  it("ボタンに、今のブランチを出す", () => {
+    const { picker, button } = start("feat/ui");
+    expect(button.textContent).toBe("feat/ui");
+    expect(button.title).toContain("feat/ui");
+    expect(button.getAttribute("aria-label")).toContain("feat/ui");
+    // 名前の一覧が同じでも、切り替えに追いつく
+    picker.set(ALL, on("main"));
+    expect(button.textContent).toBe("main");
+    picker.set(ALL, on(null));
+    expect(button.textContent).toBe("01234567");
+    picker.set([], null);
+    expect(button.textContent).toBe("Go to");
+  });
+
   it("移る先がなければ、押せない", () => {
     const { picker, button, panel } = start();
-    picker.set([], null);
+    picker.set([], on(null));
     expect(button.disabled).toBe(true);
     expect(panel.hidden).toBe(true);
   });
