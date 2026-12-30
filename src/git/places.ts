@@ -56,13 +56,14 @@ export async function isWorktree(place: string): Promise<boolean> {
 
 /**
  * 開いたときの場所。
- * proj/.git に置いた bare の本体は、proj ではなく proj/.git として開く。
+ * bare の本体を指す .git を置いた場所は、本体の場所として開く。
  */
 export async function openedPlace(place: string): Promise<string> {
-  const own = path.join(place, ".git");
-  if ((await kindOf(own)) !== "directory") return place;
-  const config = await readFile(path.join(own, "config"), "utf8").catch(
+  if (!(await kindOf(path.join(place, ".git")))) return place;
+  const directory = await gitDirectory(place);
+  if (!directory) return place;
+  const config = await readFile(path.join(directory, "config"), "utf8").catch(
     () => "",
   );
-  return /^\s*bare\s*=\s*true\s*$/im.test(config) ? own : place;
+  return /^\s*bare\s*=\s*true\s*$/im.test(config) ? directory : place;
 }

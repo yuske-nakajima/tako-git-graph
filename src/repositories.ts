@@ -107,10 +107,10 @@ export class Repositories {
   async #near(base: string): Promise<RepositoryInfo[]> {
     const [main] = await listWorktrees(base).catch(() => []);
     if (!main) return [];
-    // bare の本体は、作業ツリーと同じ場所の .git に置かれることがある
-    const place =
-      path.basename(main.path) === ".git" ? path.dirname(main.path) : main.path;
-    const parent = path.dirname(place);
+    // bare の本体は、proj/.git や proj/.bare のように、proj の中に置かれることがある
+    const outer = path.dirname(main.path);
+    const isInside = (await openedPlace(outer)) === main.path;
+    const parent = isInside ? path.dirname(outer) : outer;
     // ホームの直下を見ると、macOS が書類などへのアクセスの許可を求める
     if (parent === os.homedir() || parent === path.dirname(parent)) return [];
     const items = await childrenOf(parent);

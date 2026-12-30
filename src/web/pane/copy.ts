@@ -148,6 +148,10 @@ export function listenCopies(app: App): void {
     const target = event.target as Element;
     if (showFile(app, target, pointOf(event, target))) event.preventDefault();
   });
+  detail.addEventListener("mousedown", (event) => {
+    // 押したときに、diff で選んだ文字を外さない
+    if ((event.target as Element).closest(".copy-file")) event.preventDefault();
+  });
   detail.addEventListener("click", (event) => {
     const button = (event.target as Element).closest(".copy-file");
     if (button) showFile(app, button, below(button));

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RepositoryChoice } from "../src/messages.js";
+import { matchChoices } from "../src/web/pane/choices.js";
 import { Picker } from "../src/web/pane/picker.js";
 
 const CHOICES: RepositoryChoice[] = [
@@ -49,6 +50,20 @@ function start(load = async () => CHOICES) {
     input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   return { onPick, button, input, panel, options, type, press };
 }
+
+describe("候補の絞り込み", () => {
+  it("濁点を分けて保存した名前も、打った文字で見つかる", () => {
+    const name = "プロジェクト".normalize("NFD");
+    const choice: RepositoryChoice = {
+      path: `/w/${name}`,
+      name,
+      worktree: false,
+      group: "recent",
+      branch: null,
+    };
+    expect(matchChoices([choice], "プロジェクト")).toEqual([choice]);
+  });
+});
 
 describe("リポジトリの選択", () => {
   it("まとまりごとに並べ、開いているものに印を付ける", async () => {

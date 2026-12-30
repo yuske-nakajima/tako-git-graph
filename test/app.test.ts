@@ -680,6 +680,12 @@ describe("コピーと選び直し", () => {
       `${second.slice(0, 8)}:a.txt`,
       `${web}/blob/${second}/a.txt`,
     ]);
+    const press = new MouseEvent("mousedown", {
+      bubbles: true,
+      cancelable: true,
+    });
+    document.querySelector(".copy-file")?.dispatchEvent(press);
+    expect(press.defaultPrevented).toBe(true);
     document.querySelector<HTMLElement>(".copy-file")?.click();
     expect(items()[0]).toBe("a.txt");
   });

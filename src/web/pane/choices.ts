@@ -2,14 +2,17 @@ import type { ChoiceGroup, RepositoryChoice } from "../../messages.js";
 import { messages } from "../language.js";
 import { element } from "./dom.js";
 
+/** macOS のファイル名は、濁点を分けた形で保存されていることがある。 */
+const plain = (text: string) => text.normalize("NFC").toLowerCase();
+
 /** 空白で区切ったすべての文字を、名前、場所、ブランチのどれかに含むもの。 */
 export function matchChoices(
   choices: readonly RepositoryChoice[],
   text: string,
 ): RepositoryChoice[] {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = plain(text).split(/\s+/).filter(Boolean);
   return choices.filter(({ name, path, branch }) => {
-    const target = `${name}\n${path}\n${branch ?? ""}`.toLowerCase();
+    const target = plain(`${name}\n${path}\n${branch ?? ""}`);
     return words.every((word) => target.includes(word));
   });
 }

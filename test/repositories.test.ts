@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -82,6 +82,32 @@ describe("選ぶ候補", () => {
     expect(found.map(({ path: place }) => place)).toContain(source.path);
     // 作業ツリーのない proj と、本体の proj/.git を、2 つに数えない
     expect(found.filter(({ name }) => name === "proj")).toHaveLength(1);
+  });
+
+  it("proj/.git のファイルが proj/.bare を指していても、同じように扱う", async () => {
+    const { places, repositories } = start();
+    const parent = temporaryDirectory();
+    const source = createIn(parent, "other");
+    source.commit("root");
+    const proj = path.join(parent, "proj");
+    const bare = path.join(proj, ".bare");
+    source.git("clone", "--quiet", "--bare", source.path, bare);
+    writeFileSync(path.join(proj, ".git"), "gitdir: ./.bare\n");
+    const tree = path.join(proj, "side");
+    source.git(
+      `--git-dir=${bare}`,
+      "worktree",
+      "add",
+      "-q",
+      "-b",
+      "side",
+      tree,
+    );
+    await places.setSession("session-1", proj);
+    const found = await repositories.choices(null, tree, null);
+    expect(found.map(({ path: place }) => place).sort()).toEqual(
+      [bare, tree, source.path].sort(),
+    );
   });
 
   it("ホームの直下は見て回らない", async () => {
