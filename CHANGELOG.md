@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/yuske-nakajima/tako-git-graph/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* 移る先を、折りたたみと検索のある一覧で選ぶ ([#6](https://github.com/yuske-nakajima/tako-git-graph/issues/6)) ([0428d64](https://github.com/yuske-nakajima/tako-git-graph/commit/0428d6431fc703edcf47a830d555acf0ac173f85))
+
 ## [0.3.0](https://github.com/yuske-nakajima/tako-git-graph/compare/v0.2.0...v0.3.0) (2026-12-30)
 
 
