@@ -26,6 +26,7 @@ export class Follower {
   started = false;
   readonly #app: App;
   #turn = 0;
+  #following: Promise<void> = Promise.resolve();
   /** 追従を始めたときの app.openings。 */
   #since = 0;
 
@@ -47,7 +48,18 @@ export class Follower {
     else await this.follow();
   }
 
+  /** 途中でやり直しになったら、新しいほうが終わるまで待つ。 */
   async follow(): Promise<void> {
+    let following = this.#run();
+    this.#following = following;
+    await following;
+    while (following !== this.#following) {
+      following = this.#following;
+      await following;
+    }
+  }
+
+  async #run(): Promise<void> {
     const app = this.#app;
     const turn = ++this.#turn;
     const since = app.openings;

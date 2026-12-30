@@ -103,13 +103,18 @@ export class App {
 
   /** 開こうとした回数。待っている間に、ほかの場所が選ばれたかを確かめる。 */
   openings = 0;
+  /** 利用者か URL が最後に選んだリポジトリの、開き始めの番号。 */
   #chosen = 0;
-  #choosing: Promise<void> = Promise.resolve();
+  #choosing = { number: 0, done: Promise.resolve() };
 
   /** 利用者か URL が選んだリポジトリを開く。 */
   open(place: string): Promise<void> {
-    this.#choosing = this.#open(place, false);
-    return this.#choosing;
+    return this.choose(() => this.tryOpen(place));
+  }
+
+  /** 選んだことに数えずに開く。choose の中で、いくつかの場所を試すのに使う。 */
+  tryOpen(place: string): Promise<void> {
+    return this.#open(place, false);
   }
 
   /** セッションの場所にあるリポジトリを開く。 */
@@ -117,14 +122,27 @@ export class App {
     return this.#open(place, true);
   }
 
-  /** 利用者か URL が、openings が since を超えてから別のリポジトリに替えたか。開いている途中のものは、結果を待つ。 */
+  /** run を終えたときにリポジトリが替わっていれば、利用者か URL が選んだものとして数える。 */
+  choose<T>(run: () => Promise<T>): Promise<T> {
+    const number = this.openings + 1;
+    const before = this.model.repository;
+    const running = run();
+    const count = () => {
+      if (this.model.repository !== before) this.#chosen = number;
+    };
+    // 失敗は、呼んだ側が知らせる
+    this.#choosing = { number, done: running.then(count, count) };
+    return running;
+  }
+
+  /** openings が since を超えてから、利用者か URL が別のリポジトリを選んだか。選んでいる途中なら、結果を待つ。 */
   async hasChosen(since: number): Promise<boolean> {
-    let choosing: Promise<void>;
-    do {
+    let choosing = this.#choosing;
+    while (choosing.number > since) {
+      await choosing.done;
+      if (choosing === this.#choosing) break;
       choosing = this.#choosing;
-      // 失敗は、開いた側が知らせる
-      await choosing.catch(() => {});
-    } while (choosing !== this.#choosing);
+    }
     return this.#chosen > since;
   }
 
@@ -150,7 +168,6 @@ export class App {
     this.#toolbar.filter = this.model.filter;
     this.show(false);
     this.#updates.watch(path);
-    if (!following) this.#chosen = opening;
     this.locate(following);
     await this.listRepositories();
   }

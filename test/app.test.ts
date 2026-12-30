@@ -277,6 +277,68 @@ describe("セッションへの追従", () => {
     expect(app.model.repository).toBe(chosen);
   });
 
+  it("見つからなかった指し示しは、選んだことにしない", async () => {
+    const { app, receive } = await createFollower();
+    const { point } = await import("../src/web/pane/point.js");
+    const [other, pointed, mine] = ["a", "b", "c"].map(repository);
+    await app.follow(other as string);
+    const waiting = receive("session-1");
+    const isShown = await point(app, {
+      type: "tako:highlight",
+      version: 1,
+      id: "1",
+      kind: "highlight",
+      target: JSON.stringify({ repository: pointed, commit: "0".repeat(40) }),
+      style: "pulse",
+      message: null,
+    } as never);
+    expect(isShown).toBe(false);
+    await receive("session-1", mine);
+    await waiting;
+    expect(app.model.repository).toBe(mine);
+  });
+
+  it("別のセッションに移ったら、前に開き始めたリポジトリを待たない", async () => {
+    const { app, receive } = await createFollower();
+    const [slow, mine] = [repository("slow"), repository("mine")];
+    let release = () => {};
+    hold = (route) =>
+      route.startsWith("/open") && route.includes(encodeURIComponent(slow))
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    const opening = app.open(slow);
+    await receive("session-2", mine);
+    expect(app.model.repository).toBe(mine);
+    release();
+    await opening;
+    expect(app.model.repository).toBe(mine);
+  });
+
+  it("追従をやり直したら、前の追従も新しいほうが開くまで待つ", async () => {
+    const { app, receive } = await createFollower();
+    const place = repository("root");
+    const waiting = receive("session-1");
+    let release = () => {};
+    hold = (route) =>
+      route.startsWith("/open")
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    const next = receive("session-1", place);
+    let isDone = false;
+    void waiting.then(() => {
+      isDone = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(isDone).toBe(false);
+    release();
+    await Promise.all([waiting, next]);
+    expect(app.model.repository).toBe(place);
+  });
+
   it("同じセッションの場所が届かなくなっても、わかっている場所を保つ", async () => {
     const { app, receive } = await createFollower();
     const place = repository("root");
