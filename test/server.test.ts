@@ -1,0 +1,220 @@
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { History } from "../src/git/log.js";
+import { createHandler } from "../src/handler.js";
+import { Places } from "../src/places.js";
+import { Watcher } from "../src/watch.js";
+import { TestRepository, temporaryDirectory } from "./repository.js";
+
+const PANE = "<script>first()</script><script src='/p5.min.js'></script>";
+const closers: (() => void)[] = [];
+afterEach(() => {
+  for (const close of closers.splice(0)) close();
+});
+
+async function start() {
+  const places = new Places(temporaryDirectory());
+  const server = createServer(
+    createHandler({
+      web: { pane: PANE, p5: Buffer.from("p5") },
+      history: new History(),
+      places,
+      watcher: new Watcher(30),
+    }),
+  );
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve()),
+  );
+  closers.push(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const { port } = server.address() as AddressInfo;
+  const origin = `http://127.0.0.1:${port}`;
+  const get = async (route: string, query: Record<string, string> = {}) => {
+    const response = await fetch(
+      `${origin}${route}?${new URLSearchParams(query)}`,
+    );
+    return { status: response.status, body: await response.json() };
+  };
+  return { origin, port, get, places };
+}
+
+function statusOf(
+  port: number,
+  route: string,
+  headers: Record<string, string>,
+  method = "GET",
+): Promise<number | undefined> {
+  return new Promise((resolve, reject) => {
+    httpRequest(
+      { host: "127.0.0.1", port, path: route, headers, method },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      },
+    )
+      .on("error", reject)
+      .end();
+  });
+}
+
+describe("入口の検証", () => {
+  it("Host、ほかのサイト、GET でない要求を断る", async () => {
+    const { port } = await start();
+    const route = "/repositories";
+    const host = `127.0.0.1:${port}`;
+    expect(await statusOf(port, route, { host })).toBe(200);
+    expect(await statusOf(port, route, { host: "evil.example" })).toBe(403);
+    expect(await statusOf(port, "/pane", { host: "evil.example" })).toBe(403);
+    for (const site of ["cross-site", "same-site", "none"])
+      expect(
+        await statusOf(port, route, { host, "sec-fetch-site": site }),
+        site,
+      ).toBe(403);
+    expect(await statusOf(port, route, { host }, "POST")).toBe(405);
+    expect(await statusOf(port, "/none", { host })).toBe(400);
+  });
+
+  it("画面では、埋め込んだスクリプトと p5.js だけが動く", async () => {
+    const { origin } = await start();
+    const response = await fetch(`${origin}/pane`);
+    const policy = response.headers.get("content-security-policy") ?? "";
+    expect(policy).toMatch(/script-src 'self' 'sha256-[\w+/=]+';/);
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("frame-ancestors http://127.0.0.1:*");
+    expect(policy).not.toContain("unsafe-eval");
+    expect(await (await fetch(`${origin}/p5.min.js`)).text()).toBe("p5");
+  });
+});
+
+describe("履歴", () => {
+  it("続きを、途中でブランチが動いても同じ並びで返す", async () => {
+    const { get } = await start();
+    const git = TestRepository.create();
+    const ids = Array.from({ length: 5 }, (_, i) => git.commit(`c${i}`));
+    const repository = git.path;
+    const first = await get("/graph", { repository, count: "2" });
+    expect(first.body.commits.map(({ id }: { id: string }) => id)).toEqual([
+      ids[4],
+      ids[3],
+    ]);
+    git.commit("later");
+    const { snapshot } = first.body;
+    const next = await get("/commits", {
+      repository,
+      snapshot,
+      skip: "2",
+      count: "10",
+    });
+    expect(next.body.done).toBe(true);
+    expect(next.body.commits.map(({ id }: { id: string }) => id)).toEqual([
+      ids[2],
+      ids[1],
+      ids[0],
+    ]);
+    const position = await get("/position", {
+      repository,
+      snapshot,
+      id: ids[0] as string,
+    });
+    expect(position.body).toEqual({ position: 4 });
+    const none = await get("/position", {
+      repository,
+      snapshot,
+      id: "0".repeat(40),
+    });
+    expect(none.body).toEqual({ position: null });
+    const stale = await get("/commits", { repository, snapshot: "none" });
+    expect(stale).toMatchObject({ status: 422, body: { code: "stale" } });
+  });
+
+  it("ファイルを最後に変えたコミットを返す", async () => {
+    const { get } = await start();
+    const git = TestRepository.create();
+    git.write("*.txt", "1\n");
+    git.git("add", ".");
+    const id = git.commit("add");
+    git.write("b.txt", "1\n");
+    git.git("add", ".");
+    git.commit("other");
+    const ask = (file: string) =>
+      get("/latest", { repository: git.path, path: file });
+    expect((await ask("*.txt")).body).toEqual({ id });
+    expect((await ask("none")).body).toEqual({ id: null });
+  });
+
+  it("誤りの種類を返す", async () => {
+    const { get } = await start();
+    const code = async (repository: string) =>
+      (await get("/graph", { repository })).body.code;
+    expect(await code(temporaryDirectory())).toBe("not-repository");
+    expect(await code("relative")).toBe("invalid");
+  });
+});
+
+describe("リポジトリの一覧", () => {
+  it("セッションの場所、直下、最近開いたものを挙げる", async () => {
+    const { get, places } = await start();
+    const parent = temporaryDirectory();
+    const inner = path.join(parent, "inner");
+    new TestRepository(parent).git("init", "--quiet", inner);
+    const recent = TestRepository.create();
+    await get("/open", { repository: recent.path });
+    await places.setSession("session-1", parent);
+    await expect
+      .poll(
+        async () => (await get("/repositories", { session: "session-1" })).body,
+      )
+      .toMatchObject({
+        current: null,
+        directory: parent,
+        repositories: [{ path: inner }, { path: recent.path }],
+      });
+    await places.setSession("session-1", inner);
+    const { body } = await get("/repositories", { session: "session-1" });
+    expect(body.current).toBe(inner);
+    expect(
+      (await get("/repositories", { session: "../x" })).body.directory,
+    ).toBe(null);
+  });
+});
+
+describe("変化の知らせ", () => {
+  it("コミット、ブランチ、作業中のファイルの変化を知らせる", async () => {
+    const { origin } = await start();
+    const git = TestRepository.create();
+    git.write("a.txt", "1\n");
+    git.git("add", ".");
+    git.commit("root");
+    const response = await fetch(
+      `${origin}/events?${new URLSearchParams({ repository: git.path })}`,
+    );
+    const reader = response.body?.getReader();
+    let text = "";
+    void (async () => {
+      for (;;) {
+        const chunk = await reader?.read().catch(() => undefined);
+        if (!chunk || chunk.done) return;
+        text += Buffer.from(chunk.value).toString();
+      }
+    })();
+    const count = () => text.split("data:").length - 1;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 900));
+    await settle();
+    expect(count()).toBe(0);
+    for (const change of [
+      () => git.write("a.txt", "2\n"),
+      () => git.write("a.txt", "3\n"),
+      () => git.git("branch", "side"),
+      () => git.commit("next"),
+    ]) {
+      const before = count();
+      change();
+      await expect.poll(count, { timeout: 5000 }).toBeGreaterThan(before);
+      await settle();
+    }
+  }, 30_000);
+});

@@ -1,0 +1,66 @@
+interface Line {
+  /** この線をさかのぼった先の子。 */
+  children: Set<string>;
+  /** コミットから出たばかりなら star、左へ動いた線なら left。 */
+  from: "star" | "left" | "other";
+}
+
+/**
+ * `git log --graph` の文字の絵から、子と親のつながりを読み取る。
+ * 線を 1 行ずつ下へたどり、当たったコミットを親とする。
+ * 絵では、親のないコミットの真下に別の履歴が来ても線と見分けられないので、
+ * 親がないコミットの行には、ハッシュのあとに root と書いてある前提で読む。
+ */
+export function readAsciiGraph(output: string): Map<string, Set<string>> {
+  const edges = new Map<string, Set<string>>();
+  let lines = new Map<number, Line[]>();
+  for (const text of output.split("\n")) {
+    const id = /[0-9a-f]{40}/.exec(text)?.[0];
+    const drawing = id ? text.slice(0, text.indexOf(id)) : text;
+    if (drawing.trim() === "") continue;
+    const next = new Map<number, Line[]>();
+    const pass = (column: number, line: Line) =>
+      next.set(column, [...(next.get(column) ?? []), line]);
+
+    for (const [column, arrived] of lines) {
+      // マージの行では、まっすぐ降りる線も、次の行の向きに合わせて \\ や / で描かれる
+      const straight = "|*\\/".includes(drawing[column] || " ");
+      const right = drawing[column + 1] === "\\";
+      const left = drawing[column - 1] === "/";
+      if (!straight && !right && !left)
+        throw new Error(`線の先がありません (${column} 列): ${text}`);
+      // `|_|/` は、間の線をまたいで左へ長く伸びる
+      let end = column - 1;
+      while (drawing[end - 2] === "_") end -= 2;
+      for (const { children, from } of arrived) {
+        const everywhere = from === "star";
+        // 交わったところでは、左へ動いてきた線が、そのまま左へ動く
+        const turns = left && (from === "left" || !straight);
+        if (left && (everywhere || turns))
+          pass(end - 1, { children, from: "left" });
+        if (right && (everywhere || !straight))
+          pass(column + 2, { children, from: "other" });
+        if (straight && (everywhere || !turns))
+          pass(column, { children, from: "other" });
+      }
+    }
+
+    const star = drawing.indexOf("*");
+    if (star >= 0) {
+      if (!id) throw new Error(`コミットのない行です: ${text}`);
+      edges.set(id, new Set());
+      for (const { children } of next.get(star) ?? [])
+        for (const child of children) edges.get(child)?.add(id);
+      next.delete(star);
+      if (!text.endsWith(" root")) {
+        const line: Line = { children: new Set([id]), from: "star" };
+        pass(star, line);
+        // 3 つ以上の親は、`*-.` や `*---.` の形で右へ伸びる
+        const arm = /^\*([-.]*)/.exec(drawing.slice(star))?.[1] ?? "";
+        for (let at = 2; at <= arm.length; at += 2) pass(star + at, line);
+      }
+    }
+    lines = next;
+  }
+  return edges;
+}

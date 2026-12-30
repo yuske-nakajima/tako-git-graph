@@ -1,5 +1,56 @@
+/* 線の色。隣り合う列を見分けられるよう、色相を離して並べる */
+:root {
+  --lane-0: #0a6aa1;
+  --lane-1: #c2410c;
+  --lane-2: #16714f;
+  --lane-3: #9333a8;
+  --lane-4: #8a6500;
+  --lane-5: #c02660;
+  --lane-6: #0f7a80;
+  --lane-7: #5b55c9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lane-0: #5ec2f0;
+    --lane-1: #ff9b62;
+    --lane-2: #5fd4a6;
+    --lane-3: #d69af0;
+    --lane-4: #f2c14e;
+    --lane-5: #ff8ab4;
+    --lane-6: #57d3d6;
+    --lane-7: #a5a1ff;
+  }
+}
+
+:root[data-theme="light"] {
+  --lane-0: #0a6aa1;
+  --lane-1: #c2410c;
+  --lane-2: #16714f;
+  --lane-3: #9333a8;
+  --lane-4: #8a6500;
+  --lane-5: #c02660;
+  --lane-6: #0f7a80;
+  --lane-7: #5b55c9;
+}
+
+:root[data-theme="dark"] {
+  --lane-0: #5ec2f0;
+  --lane-1: #ff9b62;
+  --lane-2: #5fd4a6;
+  --lane-3: #d69af0;
+  --lane-4: #f2c14e;
+  --lane-5: #ff8ab4;
+  --lane-6: #57d3d6;
+  --lane-7: #a5a1ff;
+}
+
 body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   margin: 0;
+  overflow: hidden;
   background: var(--tako-color-background);
   color: var(--tako-color-text);
   font-family: var(--tako-font-sans);
@@ -7,35 +58,241 @@ body {
   line-height: var(--tako-line-height-normal);
 }
 
-main {
-  display: grid;
-  gap: var(--tako-space-lg);
-  padding: var(--tako-space-lg);
-}
-
-h1,
-h2,
-p {
-  margin: 0;
-}
-
-h1 {
-  font-size: var(--tako-font-size-xl);
-}
-
-h2 {
-  font-size: var(--tako-font-size-md);
-}
-
-section {
-  padding: var(--tako-space-lg);
+:is(button, input, select, textarea) {
+  box-sizing: border-box;
+  min-height: 32px;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  min-width: 32px;
+  padding: 0 var(--tako-space-sm);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  border-color: var(--tako-color-brand);
+  background: var(--tako-color-brand);
+  color: var(--tako-color-on-brand);
+}
+
+:focus-visible {
+  outline: 2px solid var(--tako-color-brand);
+  outline-offset: -2px;
+}
+
+.hint {
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+#toolbar,
+#other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tako-space-xs);
+  padding: var(--tako-space-sm);
+  border-bottom: 1px solid var(--tako-color-border);
+}
+
+#toolbar > :is(select, input),
+#other input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 0 var(--tako-space-sm);
+  text-overflow: ellipsis;
+}
+
+#toolbar > input {
+  flex-basis: 160px;
+}
+
+.group {
+  display: flex;
+  gap: var(--tako-space-xs);
+}
+
+#notice {
+  margin: 0;
+  padding: var(--tako-space-sm);
+  border-bottom: 1px solid var(--tako-color-border);
+  color: var(--tako-color-danger);
+  overflow-wrap: anywhere;
+}
+
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+}
+
+#list {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+/* グラフの上の操作も、下の行に届かせる */
+#gutter {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--gutter);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#gutter canvas {
+  display: block;
+}
+
+#spotlight {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  left: 6px;
+  pointer-events: none;
+}
+
+#list > [role="option"] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  padding: 0 var(--tako-space-sm) 0 var(--gutter);
+  overflow: hidden;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#list > [role="option"]:hover {
   background: var(--tako-color-surface);
 }
 
-output,
-code {
-  font-family: var(--tako-font-mono);
-  overflow-wrap: anywhere;
+#list > [aria-selected="true"] {
+  background: color-mix(in srgb, var(--tako-color-brand) 16%, transparent);
+}
+
+#list.compact > [role="option"] > * {
+  visibility: hidden;
+}
+
+.subject {
+  flex: 1 1 0;
+  min-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-changes] .subject {
+  color: var(--tako-color-text-muted);
+  font-style: italic;
+}
+
+.author {
+  flex: 0 1 auto;
+  max-width: 120px;
+  overflow: hidden;
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+  text-overflow: ellipsis;
+}
+
+[role="option"] time {
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+.badge {
+  flex: 0 1 auto;
+  max-width: 160px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-full);
+  background: var(--tako-color-background);
+  font-size: var(--tako-font-size-sm);
+  line-height: 18px;
+  text-overflow: ellipsis;
+}
+
+.badge[data-kind="head"] {
+  border-color: var(--tako-color-brand);
+  background: var(--tako-color-brand);
+  color: var(--tako-color-on-brand);
+}
+
+.badge[data-kind="branch"] {
+  border-color: var(--tako-color-brand);
+  color: var(--tako-color-brand);
+}
+
+.badge[data-kind="remote"] {
+  border-style: dashed;
+  color: var(--tako-color-text-muted);
+}
+
+.badge[data-kind="tag"] {
+  border-color: var(--tako-color-warning);
+  border-radius: var(--tako-radius-sm);
+  color: var(--tako-color-warning);
+}
+
+#empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: var(--tako-space-xl);
+  color: var(--tako-color-text-muted);
+  text-align: center;
+}
+
+#status {
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  border-top: 1px solid var(--tako-color-border);
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+:is(#other, #empty, #detail)[hidden] {
+  display: none;
+}
+
+/* 狭い幅では、件名を読めるように、作者と日時を隠す */
+@media (max-width: 560px) {
+  .author,
+  [role="option"] time {
+    display: none;
+  }
+}
+
+@media (min-width: 840px) {
+  main {
+    flex-direction: row;
+  }
 }

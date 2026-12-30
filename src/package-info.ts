@@ -6,10 +6,17 @@ const { version }: { version: string } = JSON.parse(
 
 export const VERSION = version;
 
-/** ビルドした画面の HTML を読む。スクリプトとスタイルは HTML の中に入っている。 */
-export function readPage(name: "pane" | "message"): Promise<string> {
-  return readFile(
-    new URL(`../dist/web/${name}/index.html`, import.meta.url),
-    "utf8",
-  );
+/** 画面で使うファイル。 */
+export interface WebFiles {
+  pane: string;
+  /** p5.js は、差し替えられるよう、画面にまとめずに配布物のまま返す。 */
+  p5: Buffer;
+}
+
+export async function readWebFiles(): Promise<WebFiles> {
+  const [pane, p5] = await Promise.all([
+    readFile(new URL("../dist/web/pane/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../lib/p5.min.js", import.meta.resolve("p5"))),
+  ]);
+  return { pane, p5 };
 }

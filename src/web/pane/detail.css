@@ -1,0 +1,186 @@
+#detail {
+  box-sizing: border-box;
+  display: flex;
+  flex: 0 0 55%;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--tako-color-border);
+  background: var(--tako-color-surface);
+}
+
+#detail > header {
+  display: flex;
+  gap: var(--tako-space-xs);
+  align-items: center;
+  padding: var(--tako-space-sm);
+}
+
+#detail > header strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--tako-font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#detail .body {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--tako-space-sm) var(--tako-space-sm);
+  overflow: auto;
+}
+
+#detail :is(p, h3, pre) {
+  margin: 0 0 var(--tako-space-sm);
+}
+
+#detail h3 {
+  font-size: var(--tako-font-size-md);
+}
+
+#detail .message {
+  font: inherit;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+#detail :is(.person, .parents) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--tako-space-sm);
+  align-items: baseline;
+  overflow-wrap: anywhere;
+}
+
+#detail .parents button {
+  min-height: 24px;
+  font-family: var(--tako-font-mono);
+  font-size: var(--tako-font-size-sm);
+}
+
+#detail details {
+  border: 1px solid var(--tako-color-border);
+  background: var(--tako-color-background);
+}
+
+#detail details + details {
+  border-top: 0;
+}
+
+#detail summary {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: baseline;
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  cursor: pointer;
+}
+
+#detail .path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--tako-font-mono);
+  font-size: var(--tako-font-size-sm);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+#detail .status {
+  width: 1em;
+  color: var(--tako-color-text-muted);
+  font-family: var(--tako-font-mono);
+  font-weight: var(--tako-font-weight-bold);
+}
+
+#detail .status:is([data-status="added"], [data-status="untracked"]),
+#detail ins {
+  color: var(--tako-color-success);
+}
+
+#detail .status:is([data-status="deleted"], [data-status="unmerged"]),
+#detail del {
+  color: var(--tako-color-danger);
+}
+
+#detail :is(ins, del) {
+  font-size: var(--tako-font-size-sm);
+  text-decoration: none;
+}
+
+#detail .counts {
+  display: flex;
+  gap: var(--tako-space-xs);
+}
+
+.diff {
+  overflow: auto;
+  border-top: 1px solid var(--tako-color-border);
+  font-family: var(--tako-font-mono);
+  font-size: var(--tako-font-size-sm);
+}
+
+.diff .hint {
+  padding: var(--tako-space-sm);
+}
+
+.diff .line {
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 100%;
+  padding-right: var(--tako-space-sm);
+  tab-size: 4;
+  white-space: pre;
+  content-visibility: auto;
+  contain-intrinsic-height: auto 19px;
+}
+
+.diff .line::before {
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  width: 9ch;
+  margin-right: 1ch;
+  background: var(--tako-color-surface);
+  color: var(--tako-color-text-muted);
+  text-align: right;
+  content: attr(data-old) " " attr(data-new);
+}
+
+.diff .line[data-kind="added"] {
+  background: color-mix(in srgb, var(--tako-color-success) 16%, transparent);
+}
+
+.diff .line[data-kind="removed"] {
+  background: color-mix(in srgb, var(--tako-color-danger) 16%, transparent);
+}
+
+.diff .line:is([data-kind="hunk"], [data-kind="note"]) {
+  color: var(--tako-color-text-muted);
+}
+
+#detail .ask {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--tako-space-xs);
+  padding: var(--tako-space-sm);
+  border-top: 1px solid var(--tako-color-border);
+}
+
+#detail .ask textarea {
+  padding: 4px var(--tako-space-sm);
+  resize: vertical;
+}
+
+#detail .ask .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (min-width: 840px) {
+  #detail {
+    flex: 0 0 min(560px, 48%);
+    border-top: 0;
+    border-left: 1px solid var(--tako-color-border);
+  }
+}

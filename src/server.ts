@@ -1,26 +1,31 @@
 import { createServer } from "node:http";
 import { createPluginRuntime } from "@yuske-nakajima/tako-plugin-kit/runtime";
-import { readPage, VERSION } from "./package-info.js";
+import { dataDirectory } from "./data-directory.js";
+import { History } from "./git/log.js";
+import { createHandler } from "./handler.js";
+import { readWebFiles, VERSION } from "./package-info.js";
+import { Places } from "./places.js";
+import { Watcher } from "./watch.js";
 
-/** tako の画面だけに、枠に入れることを許す。 */
-const FRAME_ANCESTORS = "frame-ancestors http://127.0.0.1:* http://localhost:*";
-
-/** 右のペインの画面を返すサーバーを動かす。 */
+/** 右のペインの画面と、リポジトリの中身を返すサーバーを動かす。 */
 export async function startServer(): Promise<void> {
   const runtime = createPluginRuntime({ version: VERSION });
-  const pane = await readPage("pane");
+  const places = new Places(dataDirectory());
+  const handle = createHandler({
+    web: await readWebFiles(),
+    history: new History(),
+    places,
+    watcher: new Watcher(),
+  });
   const server = createServer((request, response) => {
     if (runtime.handleHealth(request, response)) return;
-    if (request.method === "GET" && request.url?.split("?")[0] === "/pane") {
-      response
-        .writeHead(200, {
-          "content-type": "text/html; charset=utf-8",
-          "content-security-policy": FRAME_ANCESTORS,
-        })
-        .end(pane);
-      return;
-    }
-    response.writeHead(404).end();
+    const received = runtime.handleEvents(request, response, async (event) => {
+      if (event.kind === "session" && event.event !== "ended")
+        await places
+          .setSession(event.sessionId, event.cwd)
+          .catch(console.error);
+    });
+    if (!received) void handle(request, response);
   });
   await runtime.listen(server);
 }
