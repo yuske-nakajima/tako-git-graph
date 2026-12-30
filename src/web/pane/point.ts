@@ -73,12 +73,8 @@ async function show(app: App, target: Target): Promise<boolean> {
   return true;
 }
 
-export async function point(
-  app: App,
-  request: TakoPointRequest,
-): Promise<boolean> {
-  const target = parseTarget(request.target);
-  if (!target) return false;
+/** 対象のあるリポジトリを開いて選ぶ。どこにもなければ、出していたリポジトリに戻す。 */
+async function find(app: App, target: Target): Promise<boolean> {
   const shown = app.model.repository;
   const { current } = app.repositories;
   // ツールは、指定がなければセッションのリポジトリを読む。ハッシュでない名前は、
@@ -87,17 +83,21 @@ export async function point(
   const places = target.repository
     ? [target.repository]
     : [current ?? shown, isHash ? shown : null];
-  let found = false;
   for (const place of new Set(places)) {
     if (!place) continue;
-    if ((await orNull(app.open(place).then(() => true))) === null) continue;
-    found = await show(app, target);
-    if (found) break;
+    if ((await orNull(app.tryOpen(place).then(() => true))) === null) continue;
+    if (await show(app, target)) return true;
   }
-  if (!found) {
-    if (shown && shown !== app.model.repository) await app.open(shown);
-    return false;
-  }
+  if (shown && shown !== app.model.repository) await app.tryOpen(shown);
+  return false;
+}
+
+export async function point(
+  app: App,
+  request: TakoPointRequest,
+): Promise<boolean> {
+  const target = parseTarget(request.target);
+  if (!target || !(await app.choose(() => find(app, target)))) return false;
   app.notice.clear("failure");
   if (target.path && !(await app.detail.openFile(target.path))) return false;
   const { selection, camera } = app.graph;

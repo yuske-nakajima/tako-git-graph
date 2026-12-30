@@ -14,7 +14,7 @@ It needs `git` on your PATH. The pane does not open on Windows.
 
 ## The graph
 
-Open "Git Graph" from tako's sidebar. It shows the repository in the session's working directory: every branch, remote branch, and tag, HEAD, and uncommitted changes on top. It follows the repository as it changes and keeps your place.
+Open "Git Graph" from tako's sidebar. It shows the repository in the session's working directory: every branch, remote branch, and tag, HEAD, and uncommitted changes on top. Opening another session switches to its repository. It follows the repository as it changes and keeps your place.
 
 - Select a commit to read its message, author, date, changed files, and diffs
 - Shift-click another commit to compare the two

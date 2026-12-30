@@ -198,6 +198,175 @@ describe("リポジトリの切り替え", () => {
   });
 });
 
+describe("セッションへの追従", () => {
+  const repository = (message: string) => {
+    const git = TestRepository.create();
+    git.commit(message);
+    return git.path;
+  };
+  const createFollower = async () => {
+    const app = await createApp();
+    const { Follower } = await import("../src/web/pane/follow.js");
+    const follower = new Follower(app);
+    follower.started = true;
+    const receive = (sessionId: string, sessionCwd?: string | null) =>
+      follower.receive({ sessionId, sessionCwd });
+    return { app, receive };
+  };
+
+  it("選んだセッションの場所のリポジトリに切り替える", async () => {
+    const { app, receive } = await createFollower();
+    const [first, second] = [repository("first"), repository("second")];
+    await receive("session-1", first);
+    expect(app.model.repository).toBe(first);
+    await receive("session-2", second);
+    expect(app.model.repository).toBe(second);
+  });
+
+  it("場所があとから届いたら、待たずに開く", async () => {
+    const { app, receive } = await createFollower();
+    const place = repository("root");
+    const waiting = receive("session-1");
+    await receive("session-1", place);
+    expect(app.model.repository).toBe(place);
+    await waiting;
+    expect(app.model.repository).toBe(place);
+  });
+
+  it("代わりのリポジトリを開いたあとでも、場所が届いたら切り替える", async () => {
+    const { app, receive } = await createFollower();
+    const [other, mine] = [repository("other"), repository("mine")];
+    await receive("session-1", other);
+    await receive("session-1", mine);
+    expect(app.model.repository).toBe(mine);
+  });
+
+  it("利用者が選んだリポジトリを保ち、一覧だけを読み直す", async () => {
+    const { app, receive } = await createFollower();
+    const [mine, chosen] = [repository("mine"), repository("chosen")];
+    const waiting = receive("session-1");
+    await app.open(chosen);
+    await receive("session-1", mine);
+    await waiting;
+    expect(app.model.repository).toBe(chosen);
+    expect(app.repositories.current).toBe(mine);
+  });
+
+  it("開けなかった場所と、開いているリポジトリの指し直しは、選んだことにしない", async () => {
+    const { app, receive } = await createFollower();
+    const [old, now] = [repository("old"), repository("now")];
+    const waiting = receive("session-1");
+    await expect(app.open(`${old}-missing`)).rejects.toThrow();
+    await receive("session-1", old);
+    expect(app.model.repository).toBe(old);
+    await waiting;
+    const next = receive("session-2");
+    await app.open(old);
+    await receive("session-2", now);
+    await next;
+    expect(app.model.repository).toBe(now);
+  });
+
+  it("開いている途中のリポジトリを、場所の知らせで取り消さない", async () => {
+    const { app, receive } = await createFollower();
+    const [mine, chosen] = [repository("mine"), repository("chosen")];
+    const waiting = receive("session-1");
+    const opening = app.open(chosen);
+    await receive("session-1", mine);
+    await Promise.all([opening, waiting]);
+    expect(app.model.repository).toBe(chosen);
+  });
+
+  it("見つからなかった指し示しは、選んだことにしない", async () => {
+    const { app, receive } = await createFollower();
+    const { point } = await import("../src/web/pane/point.js");
+    const [other, pointed, mine] = ["a", "b", "c"].map(repository);
+    await app.follow(other as string);
+    const waiting = receive("session-1");
+    const isShown = await point(app, {
+      type: "tako:highlight",
+      version: 1,
+      id: "1",
+      kind: "highlight",
+      target: JSON.stringify({ repository: pointed, commit: "0".repeat(40) }),
+      style: "pulse",
+      message: null,
+    } as never);
+    expect(isShown).toBe(false);
+    await receive("session-1", mine);
+    await waiting;
+    expect(app.model.repository).toBe(mine);
+  });
+
+  it("別のセッションに移ったら、前に開き始めたリポジトリを待たない", async () => {
+    const { app, receive } = await createFollower();
+    const [slow, mine] = [repository("slow"), repository("mine")];
+    let release = () => {};
+    hold = (route) =>
+      route.startsWith("/open") && route.includes(encodeURIComponent(slow))
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    const opening = app.open(slow);
+    await receive("session-2", mine);
+    expect(app.model.repository).toBe(mine);
+    release();
+    await opening;
+    expect(app.model.repository).toBe(mine);
+  });
+
+  it("追従をやり直したら、前の追従も新しいほうが開くまで待つ", async () => {
+    const { app, receive } = await createFollower();
+    const place = repository("root");
+    const waiting = receive("session-1");
+    let release = () => {};
+    hold = (route) =>
+      route.startsWith("/open")
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    const next = receive("session-1", place);
+    let isDone = false;
+    void waiting.then(() => {
+      isDone = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    expect(isDone).toBe(false);
+    release();
+    await Promise.all([waiting, next]);
+    expect(app.model.repository).toBe(place);
+  });
+
+  it("同じセッションの場所が届かなくなっても、わかっている場所を保つ", async () => {
+    const { app, receive } = await createFollower();
+    const place = repository("root");
+    await receive("session-1", place);
+    await receive("session-1", null);
+    expect(app.session).toEqual({ id: "session-1", directory: place });
+  });
+
+  it("読んでいる間に場所が変わったら、新しい場所の一覧を使う", async () => {
+    const { app, receive } = await createFollower();
+    const [old, now] = [repository("old"), repository("now")];
+    let release = () => {};
+    hold = (route) =>
+      route.includes(encodeURIComponent(old))
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    const first = receive("session-1", old);
+    await vi.waitFor(() => expect(release.length).toBe(1));
+    await receive("session-2", now);
+    release();
+    await first;
+    expect(app.model.repository).toBe(now);
+    expect(app.repositories.current).toBe(now);
+  });
+});
+
 describe("詳細の欄", () => {
   it("開いてグラフが縮んでも、押した行が見えている", async () => {
     const app = await createApp();

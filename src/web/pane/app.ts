@@ -4,6 +4,7 @@ import { messages } from "../language.js";
 import { createToolbar } from "./controls.js";
 import { Detail } from "./detail.js";
 import { need } from "./dom.js";
+import type { Session } from "./follow.js";
 import { Graph } from "./graph.js";
 import type { Filter } from "./history.js";
 import { type Location, writeLocation } from "./location.js";
@@ -30,7 +31,7 @@ export class App {
     directory: null,
     repositories: [],
   };
-  session: string | null = null;
+  session: Session = { id: null, directory: null };
   readonly #updates = new Updates({
     onUpdate: async () => {
       if (!(await this.model.refresh())) return;
@@ -89,16 +90,63 @@ export class App {
   }
 
   async listRepositories(): Promise<void> {
-    this.repositories = await request<RepositoryList>("/repositories", {
-      session: this.session,
+    const { session } = this;
+    const repositories = await request<RepositoryList>("/repositories", {
+      session: session.id,
+      directory: session.directory,
     });
+    // 待つ間にセッションが変わったら、その場所の一覧を読む
+    if (session !== this.session) return this.listRepositories();
+    this.repositories = repositories;
     this.showRepositories();
   }
 
   /** 開こうとした回数。待っている間に、ほかの場所が選ばれたかを確かめる。 */
   openings = 0;
+  /** 利用者か URL が最後に選んだリポジトリの、開き始めの番号。 */
+  #chosen = 0;
+  #choosing = { number: 0, done: Promise.resolve() };
 
-  async open(place: string, replace = false): Promise<void> {
+  /** 利用者か URL が選んだリポジトリを開く。 */
+  open(place: string): Promise<void> {
+    return this.choose(() => this.tryOpen(place));
+  }
+
+  /** 選んだことに数えずに開く。choose の中で、いくつかの場所を試すのに使う。 */
+  tryOpen(place: string): Promise<void> {
+    return this.#open(place, false);
+  }
+
+  /** セッションの場所にあるリポジトリを開く。 */
+  follow(place: string): Promise<void> {
+    return this.#open(place, true);
+  }
+
+  /** run を終えたときにリポジトリが替わっていれば、利用者か URL が選んだものとして数える。 */
+  choose<T>(run: () => Promise<T>): Promise<T> {
+    const number = this.openings + 1;
+    const before = this.model.repository;
+    const running = run();
+    const count = () => {
+      if (this.model.repository !== before) this.#chosen = number;
+    };
+    // 失敗は、呼んだ側が知らせる
+    this.#choosing = { number, done: running.then(count, count) };
+    return running;
+  }
+
+  /** openings が since を超えてから、利用者か URL が別のリポジトリを選んだか。選んでいる途中なら、結果を待つ。 */
+  async hasChosen(since: number): Promise<boolean> {
+    let choosing = this.#choosing;
+    while (choosing.number > since) {
+      await choosing.done;
+      if (choosing === this.#choosing) break;
+      choosing = this.#choosing;
+    }
+    return this.#chosen > since;
+  }
+
+  async #open(place: string, following: boolean): Promise<void> {
     const opening = ++this.openings;
     const { path } = await request<{ path: string }>(
       "/open",
@@ -120,7 +168,7 @@ export class App {
     this.#toolbar.filter = this.model.filter;
     this.show(false);
     this.#updates.watch(path);
-    this.locate(replace);
+    this.locate(following);
     await this.listRepositories();
   }
 

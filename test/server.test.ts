@@ -202,6 +202,34 @@ describe("リポジトリの一覧", () => {
   });
 });
 
+describe("tako が渡すセッションの場所", () => {
+  it("覚えていないセッションでも、渡された場所のリポジトリを挙げる", async () => {
+    const { get, places } = await start();
+    const [now, before] = [TestRepository.create(), TestRepository.create()];
+    const ask = async (directory: string) =>
+      (await get("/repositories", { session: "session-1", directory })).body;
+    expect(await ask(now.path)).toMatchObject({
+      current: now.path,
+      directory: now.path,
+    });
+    await places.setSession("session-1", before.path);
+    expect((await ask(now.path)).current).toBe(now.path);
+    // 消えた worktree では、覚えている場所を使う
+    expect(await ask(`${now.path}-gone`)).toMatchObject({
+      current: before.path,
+      directory: before.path,
+    });
+    // 実在する場所は、リポジトリでなくてもそのまま使う
+    const parent = temporaryDirectory();
+    expect(await ask(parent)).toMatchObject({
+      current: null,
+      directory: parent,
+    });
+    // 絶対パスでなければ、サーバーの作業ディレクトリから読んでしまう
+    expect((await ask(".")).current).toBe(before.path);
+  });
+});
+
 describe("消えた場所", () => {
   it("セッションの worktree を消しても、一覧を返す", async () => {
     const { get, open, places } = await start();
