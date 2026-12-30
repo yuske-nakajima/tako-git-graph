@@ -8,9 +8,16 @@ import { TestRepository } from "./repository.js";
 
 /** 線のつながりと並び順が、git の絵と同じかを確かめる。 */
 async function expectSameGraph(repository: TestRepository) {
-  const drawn = repository
-    .git("log", "--graph", "--all", "--no-color", "--format=%H [%P]")
-    .replace(/ \[(.*)\]$/gm, (_, parents) => (parents ? "" : " root"));
+  const output = repository.git(
+    "log",
+    "--graph",
+    "--all",
+    "--no-color",
+    "--format=%H [%P]",
+  );
+  const drawn = output.replace(/ \[(.*)\]$/gm, (_, parents) =>
+    parents ? "" : " root",
+  );
   const history = new History();
   const start = await history.start(await openRepository(repository.path), 7);
   const commits = [...start.commits];
@@ -26,7 +33,17 @@ async function expectSameGraph(repository: TestRepository) {
   }
   const graph = new GraphLayout();
   graph.add(commits);
-  const expected = readAsciiGraph(drawn);
+  const cut = new Set<string>();
+  const expected = readAsciiGraph(drawn, cut);
+  // git が線を切ったコミットは、同じ出力にある親のハッシュで補う
+  for (const id of cut) {
+    const listed = new RegExp(`${id} \\[(.*)\\]`).exec(output)?.[1] ?? "";
+    const parents = new Set(listed.split(" "));
+    for (const parent of expected.get(id) ?? [])
+      expect(parents).toContain(parent);
+    expect(parents.size).toBeGreaterThan(2);
+    expected.set(id, parents);
+  }
   expect(readLayout(graph.rows)).toEqual(expected);
   expect(new Set(commits.map(({ id }) => id))).toEqual(
     new Set(expected.keys()),

@@ -20,8 +20,12 @@ function around(output: string, last: string): string {
  * 線を 1 行ずつ下へたどり、当たったコミットを親とする。
  * 絵では、親のないコミットの真下に別の履歴が来ても線と見分けられないので、
  * 親がないコミットの行には、ハッシュのあとに root と書いてある前提で読む。
+ * @param cut 絵の端で線が切れたコミットを足す
  */
-export function readAsciiGraph(output: string): Map<string, Set<string>> {
+export function readAsciiGraph(
+  output: string,
+  cut = new Set<string>(),
+): Map<string, Set<string>> {
   const edges = new Map<string, Set<string>>();
   let lines = new Map<number, Line[]>();
   for (const text of output.split("\n")) {
@@ -49,10 +53,17 @@ export function readAsciiGraph(output: string): Map<string, Set<string>> {
       // git 2.56 は、親のないコミットを右へ寄せる行で、一緒に右へ動く線を `|` で描く
       const right = "\\|".includes(drawing[column + 1] || " ");
       const left = drawing[column - 1] === "/";
-      if (!straight && !right && !left)
+      if (!straight && !right && !left) {
+        // git 2.54 と 2.56 は、3 つの親を持つマージの次の行を、短く切ることがある
+        if (column >= drawing.length) {
+          for (const { children } of arrived)
+            for (const child of children) cut.add(child);
+          continue;
+        }
         throw new Error(
           `線の先がありません (${column} 列): ${text}\n${around(output, text)}`,
         );
+      }
       // `|_|/` は、間の線をまたいで左へ長く伸びる
       let end = column - 1;
       while (drawing[end - 2] === "_") end -= 2;
