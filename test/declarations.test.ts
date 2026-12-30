@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { validateManifest } from "@yuske-nakajima/tako-plugin-kit";
 import { describe, expect, it } from "vitest";
+import { parseTarget } from "../src/target.js";
 
 const read = (file: string) =>
   readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -69,15 +70,27 @@ describe("宣言", () => {
     ]);
   });
 
-  it("スキルに書いた指し示しの対象が、ペインの画面にある", () => {
+  it("スキルに書いた指し示しの対象を、画面が受け取れる", () => {
     const skill = read(`skills/${plugin.name}/SKILL.md`);
-    const targets = [...skill.matchAll(/^\| `([\w-]+)` \|/gm)].map(
-      ([, target]) => target,
+    const targets = [...skill.matchAll(/^\| `(\{.+\})` \|/gm)].map(
+      ([, target]) => target ?? "",
     );
-    const sections = [
-      ...read("src/web/pane/index.html").matchAll(/<section id="([\w-]+)"/g),
-    ].map(([, id]) => id);
-    expect(targets.length).toBeGreaterThan(0);
-    expect(targets).toEqual(sections);
+    expect(targets).toHaveLength(6);
+    for (const target of targets)
+      expect(parseTarget(target), target).toEqual(JSON.parse(target));
+  });
+
+  it("スキルと README に書いたツールが、サーバーにある", () => {
+    const names = [
+      ...read("src/mcp.ts").matchAll(/registerTool\(\s*"(\w+)"/g),
+    ].map(([, name]) => name);
+    expect(names).toHaveLength(4);
+    for (const file of [
+      `skills/${plugin.name}/SKILL.md`,
+      "README.md",
+      "README.ja.md",
+    ])
+      for (const name of names)
+        expect(read(file), file).toContain(`\`${name}\``);
   });
 });

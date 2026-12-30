@@ -2,7 +2,7 @@
 
 [日本語](./README.ja.md)
 
-A plugin for [tako](https://github.com/yuske-nakajima/tako), a local app that runs Claude sessions and adds views to them.
+See your git history as a graph beside the conversation, read diffs, and point at commits together with Claude. A plugin for [tako](https://github.com/yuske-nakajima/tako), a local app that runs Claude sessions and adds views to them.
 
 ## Install
 
@@ -10,10 +10,31 @@ A plugin for [tako](https://github.com/yuske-nakajima/tako), a local app that ru
 npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-git-graph.git
 ```
 
-## What it adds
+It needs `git` on your PATH. The pane does not open on Windows.
 
-- The `show_message` tool shows a message in the conversation
-- The "Git Graph" pane shows the open session, and Claude can point at its parts. The pane does not open on Windows
+## The graph
+
+Open "Git Graph" from tako's sidebar. It shows the repository in the session's working directory: every branch, remote branch, and tag, HEAD, and uncommitted changes on top. It follows the repository as it changes and keeps your place.
+
+- Select a commit to read its message, author, date, changed files, and diffs
+- Shift-click another commit to compare the two
+- Narrow the list by message, author, or hash, or by a file's path
+- Switch between worktrees and repositories you opened before
+- Type a question under a commit and press "Ask about this" to send it to the conversation. Select diff lines first to send them too
+
+| To | Mouse | Keyboard (in the list) |
+| --- | --- | --- |
+| Move | Scroll or drag | ↑ ↓ PageUp PageDown Home End |
+| Zoom | Pinch, or Ctrl / ⌘ + scroll | + − |
+| Go to the parent / child | | → ← |
+| Compare | Shift-click | Shift + the keys that move |
+| Close the details | × | Esc |
+
+## With Claude
+
+Ask "when did this change?" or "show me that commit". Claude reads the history with `list_commits`, `get_commit`, `get_diff`, and `list_branches`, then opens the commit in the graph and lights it up.
+
+The plugin only reads. It has no way to check out, commit, or rebase, and it does not run your repository's hooks, filters, or external diff tools.
 
 ## Develop
 
@@ -31,4 +52,4 @@ This is not an official Anthropic product and is not affiliated with Anthropic.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE). The graph is drawn with [p5.js](https://p5js.org/) (LGPL-2.1), which is installed as a dependency and served unmodified.
