@@ -32,7 +32,18 @@ export function readAsciiGraph(output: string): Map<string, Set<string>> {
     const pass = (column: number, line: Line) =>
       next.set(column, [...(next.get(column) ?? []), line]);
 
+    // git 2.56 は、寄せた線を 4 列まとめて戻し、`/` を行き先の右に描く。
+    // すぐ右に線のない `/` が、その始まりになる
+    const back = [...drawing].findIndex(
+      (mark, at) => mark === "/" && !lines.has(at + 1) && lines.has(at + 3),
+    );
+
     for (const [column, arrived] of lines) {
+      if (back >= 0 && column >= back + 3 && drawing[column - 3] === "/") {
+        for (const { children } of arrived)
+          pass(column - 4, { children, from: "left" });
+        continue;
+      }
       // マージの行では、まっすぐ降りる線も、次の行の向きに合わせて \\ や / で描かれる
       const straight = "|*\\/".includes(drawing[column] || " ");
       // git 2.56 は、親のないコミットを右へ寄せる行で、一緒に右へ動く線を `|` で描く

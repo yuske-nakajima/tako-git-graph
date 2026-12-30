@@ -38,20 +38,23 @@ async function expectSameGraph(repository: TestRepository) {
 
 describe("絵の読み取り", () => {
   it("git 2.56 が、親のないコミットを右へ寄せて描いた線をたどる", () => {
-    const [child, side, root, end] = ["a", "b", "c", "d"].map((letter) =>
+    const [a, b, c, root, d, e] = [..."abcdef"].map((letter) =>
       letter.repeat(40),
-    ) as [string, string, string, string];
+    ) as [string, string, string, string, string, string];
     const drawn = [
-      `* ${child}`,
-      `| * ${side}`,
-      " \\ | ",
-      `  * | ${root} root`,
-      " / /  ",
-      `| * ${end} root`,
+      `* ${a}`,
+      `| * ${b}`,
+      `| | * ${c}`,
+      " \\ | | ",
+      `  * | | ${root} root`,
+      " / /    ",
+      `| * ${d} root`,
+      `* ${e} root`,
     ].join("\n");
-    // 寄せる前の列で線をたどる
-    expect(readAsciiGraph(drawn).get(child)).toEqual(new Set([root]));
-    expect(readAsciiGraph(drawn).get(side)).toEqual(new Set([end]));
+    const edges = readAsciiGraph(drawn);
+    expect(edges.get(a)).toEqual(new Set([root]));
+    expect(edges.get(b)).toEqual(new Set([e]));
+    expect(edges.get(c)).toEqual(new Set([d]));
   });
 });
 
