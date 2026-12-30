@@ -45,6 +45,8 @@ const JAPANESE = {
   parents: "親",
   compareWith: "比べる親",
   parent: (order: number, id: string) => `${order} 番目 ${id}`,
+  missing:
+    "この clone は、変更の中身を持っていないため、行数と diff を示せません。",
   boundary: "この clone は、これより前の履歴を持っていません。",
   range: (from: string, to: string) => `${from} から ${to} まで`,
   rangeCommits: (count: number) => `${count} コミット`,
@@ -57,6 +59,8 @@ const JAPANESE = {
   askPlaceholder: "聞きたいこと（省略できます）",
   ask: "ここについて聞く",
   askHint: "diff の行を選ぶと、その行も送ります。",
+  askKept: (path: string, lines: string) =>
+    `選んでいた行も送ります: ${path} ${lines}`,
   asked: "会話に送りました。",
   notSent:
     "会話に送れませんでした。tako でセッションを開いてから送り直してください。",
@@ -134,6 +138,8 @@ const ENGLISH: typeof JAPANESE = {
   parents: "Parents",
   compareWith: "Compare with parent",
   parent: (order, id) => `${order}: ${id}`,
+  missing:
+    "This clone does not have the file contents, so line counts and diffs are unavailable.",
   boundary: "This clone does not have the history before this commit.",
   range: (from, to) => `${from} to ${to}`,
   rangeCommits: (count) => plural(count, "commit"),
@@ -145,6 +151,8 @@ const ENGLISH: typeof JAPANESE = {
   askPlaceholder: "Your question (optional)",
   ask: "Ask about this",
   askHint: "Select lines in a diff to send them too.",
+  askKept: (path, lines) =>
+    `The lines you selected will be sent too: ${path}, ${lines}`,
   asked: "Sent to the conversation.",
   notSent:
     "Could not send to the conversation. Open a session in tako and send it again.",

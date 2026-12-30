@@ -70,22 +70,42 @@ function parseFiles(output: string): ChangedFile[] {
   return [...files.values()];
 }
 
-export function limitFiles(files: ChangedFile[]): FileList {
-  return { files: files.slice(0, MAX_FILES), total: files.length };
+export interface ChangedFiles {
+  files: ChangedFile[];
+  missing: boolean;
 }
+
+export function limitFiles({ files, missing }: ChangedFiles): FileList {
+  return { files: files.slice(0, MAX_FILES), total: files.length, missing };
+}
+
+const isMissing = (error: unknown) =>
+  error instanceof GitError && error.code === "missing";
 
 export async function changedFiles(
   directory: string,
   revisions: string[],
   config: [string, string][] = [],
-): Promise<ChangedFile[]> {
-  return parseFiles(
-    await gitText(
-      directory,
-      [...DIFF, "-z", "--raw", "--numstat", ...revisions, "--"],
-      { config },
-    ),
-  );
+): Promise<ChangedFiles> {
+  const read = async (...options: string[]) =>
+    parseFiles(
+      await gitText(
+        directory,
+        [...DIFF, "-z", "--raw", ...options, ...revisions, "--"],
+        { config },
+      ),
+    );
+  try {
+    return { files: await read("--numstat"), missing: false };
+  } catch (error) {
+    if (!isMissing(error)) throw error;
+  }
+  // 名前の変更と行数は中身がないと調べられないが、変えたファイルは一覧だけでわかる
+  const files = await read("--no-renames").catch((error) => {
+    if (isMissing(error)) return [];
+    throw error;
+  });
+  return { files, missing: true };
 }
 
 export async function headOrEmpty(directory: string): Promise<string> {

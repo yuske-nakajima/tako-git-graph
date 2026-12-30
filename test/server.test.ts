@@ -1,7 +1,8 @@
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApi } from "../src/api.js";
 import { History } from "../src/git/log.js";
 import { createHandler } from "../src/handler.js";
 import { Places } from "../src/places.js";
@@ -218,6 +219,24 @@ describe("消えた場所", () => {
 });
 
 describe("変化の知らせ", () => {
+  it("開く前に切れた接続のために、見張りを始めない", async () => {
+    const watch = vi.fn(() => () => {});
+    const api = createApi({
+      history: new History(),
+      places: new Places(temporaryDirectory()),
+      watcher: Object.assign(new Watcher(), { watch }),
+    });
+    const git = TestRepository.create();
+    const url = new URL("http://localhost/events");
+    url.searchParams.set("repository", git.path);
+    const { ServerResponse, IncomingMessage } = await import("node:http");
+    const { Socket } = await import("node:net");
+    const response = new ServerResponse(new IncomingMessage(new Socket()));
+    response.destroy();
+    await api(url, response);
+    expect(watch).not.toHaveBeenCalled();
+  });
+
   it("コミット、ブランチ、作業中のファイルの変化を知らせる", async () => {
     const { origin } = await start();
     const git = TestRepository.create();

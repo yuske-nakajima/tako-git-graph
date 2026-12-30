@@ -8,7 +8,14 @@ import { messages } from "../language.js";
 import { createAsk, type Place } from "./ask.js";
 import { describeCommit } from "./describe.js";
 import { selectedLines } from "./diff.js";
-import { button, element, isComposing, need, shortId } from "./dom.js";
+import {
+  button,
+  copyText,
+  element,
+  isComposing,
+  need,
+  shortId,
+} from "./dom.js";
 import { Files } from "./files.js";
 import { reasonOf, request } from "./request.js";
 
@@ -27,6 +34,7 @@ export class Detail {
   #files: Files | null = null;
   #place: Place | null = null;
   #turn = 0;
+  #failed = false;
   #loading: Promise<void> = Promise.resolve();
 
   constructor(private readonly handlers: DetailHandlers) {
@@ -50,10 +58,7 @@ export class Detail {
   async #copyHash(): Promise<void> {
     const id = this.#place?.id;
     if (!id) return;
-    const done = await navigator.clipboard.writeText(id).then(
-      () => true,
-      () => false,
-    );
+    const done = await copyText(id);
     this.#copy.textContent = done ? messages.copied : messages.copyFailed;
     setTimeout(() => {
       this.#copy.textContent = messages.copyHash;
@@ -73,7 +78,7 @@ export class Detail {
       place.id === this.#place?.id &&
       place.from === this.#place.from &&
       place.repository === this.#place.repository;
-    if (same && place.id !== CHANGES_ID) return this.#loading;
+    if (same && place.id !== CHANGES_ID && !this.#failed) return this.#loading;
     const opened = same ? this.#files?.opened : undefined;
     this.#place = place;
     this.#panel.hidden = false;
@@ -98,17 +103,24 @@ export class Detail {
     same: boolean,
   ): Promise<void> {
     const turn = ++this.#turn;
+    this.#failed = false;
     try {
       const [content, files] = await this.#read(place, opened);
       // diff の高さが決まってから入れ替えると、見ている位置がずれない
       if (same) await Promise.all([...opened].map((path) => files.open(path)));
       if (turn !== this.#turn) return;
+      if (same) {
+        // 入れ替えると、選んだ文字と光が消える
+        if (this.#files && files.equals(this.#files)) return;
+        this.#ask.keep();
+      }
       const { scrollTop } = this.#body;
       this.#files = files;
       this.#body.replaceChildren(...content, files.element);
       this.#body.scrollTop = same ? scrollTop : 0;
     } catch (error) {
       if (turn !== this.#turn) return;
+      this.#failed = true;
       this.#files = null;
       this.#body.replaceChildren(
         element("p", { className: "hint" }, reasonOf(error)),
@@ -184,7 +196,13 @@ export class Detail {
 
   /** @returns 開いたファイルの要素。変えたファイルになければ null */
   async openFile(path: string): Promise<HTMLElement | null> {
-    await this.#loading;
-    return (await this.#files?.open(path)) ?? null;
+    for (;;) {
+      const loading = this.#loading;
+      await loading;
+      const files = this.#files;
+      const row = (await files?.open(path)) ?? null;
+      // 待つ間に読み直しが始まると、開いた要素は画面から外れる
+      if (loading === this.#loading && files === this.#files) return row;
+    }
   }
 }

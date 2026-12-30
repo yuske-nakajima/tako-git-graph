@@ -27,6 +27,8 @@ export function reasonOf(error: unknown): string {
       return messages.notFound;
     case "invalid":
       return messages.invalid;
+    case "missing":
+      return messages.missing;
     case "no-git":
       return messages.noGit;
     default:

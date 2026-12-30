@@ -1,3 +1,7 @@
+/** 失敗した更新を読み直すまでの時間。続けて失敗するたびに 2 倍にする。 */
+const RETRY_MS = 2000;
+const RETRIES = 4;
+
 export interface UpdateHandlers {
   onUpdate: () => Promise<void>;
   onError: (error: unknown) => void;
@@ -15,7 +19,10 @@ export class Updates {
   #running = false;
   #again = false;
 
-  constructor(private readonly handlers: UpdateHandlers) {
+  constructor(
+    private readonly handlers: UpdateHandlers,
+    private readonly retry = RETRY_MS,
+  ) {
     // 同じ場所への接続は 6 本までなので、見えていない画面で使い続けない
     document.addEventListener("visibilitychange", () => this.#connect());
   }
@@ -54,15 +61,21 @@ export class Updates {
 
   async #run(): Promise<void> {
     this.#running = true;
-    try {
-      while (this.#again) {
-        this.#again = false;
+    let failures = 0;
+    while (this.#again) {
+      this.#again = false;
+      try {
         await this.handlers.onUpdate();
+        failures = 0;
+      } catch (error) {
+        this.handlers.onError(error);
+        if (++failures > RETRIES) break;
+        // サーバーは、同じ変化を 2 度は知らせない
+        this.#again = true;
+        const time = this.retry * 2 ** (failures - 1);
+        await new Promise((resolve) => setTimeout(resolve, time));
       }
-    } catch (error) {
-      this.handlers.onError(error);
-    } finally {
-      this.#running = false;
     }
+    this.#running = false;
   }
 }

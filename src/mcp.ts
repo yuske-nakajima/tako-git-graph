@@ -2,17 +2,21 @@ import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { dataDirectory } from "./data-directory.js";
-import { compareCommits, readChanges, readCommit } from "./git/commit.js";
+import { compareCommits, readCommit } from "./git/commit.js";
 import { readDiff } from "./git/diff.js";
 import { History } from "./git/log.js";
 import { listRefs, readHead } from "./git/refs.js";
 import { openRepository, resolveCommit } from "./git/repository.js";
 import { searchCommits } from "./git/search.js";
+import { readChanges } from "./git/working.js";
+import type { FileList } from "./messages.js";
 import { VERSION } from "./package-info.js";
 import { Places } from "./places.js";
 
 const READ = { readOnlyHint: true, openWorldHint: false };
 const MAX_LISTED = 200;
+/** Claude Code が 1 度に受け取れる長さ（既定で 25,000 トークン）に収める。 */
+const MAX_PATCH_BYTES = 32 * 1024;
 
 const repository = z
   .string()
@@ -45,6 +49,11 @@ function isoDate(time: number): string | null {
 const withDate = <T extends { time: number }>({ time, ...rest }: T) => ({
   ...rest,
   date: isoDate(time),
+});
+
+const brief = <T extends FileList>(list: T): T => ({
+  ...list,
+  files: list.files.slice(0, MAX_LISTED),
 });
 
 export function createMcpServer(directory = process.cwd()): McpServer {
@@ -107,7 +116,7 @@ export function createMcpServer(directory = process.cwd()): McpServer {
     {
       title: "Read a commit",
       description:
-        "Reads one commit: the full message, author, dates, parents, and changed files with line counts. For a merge, files are compared with the first parent.",
+        "Reads one commit: the full message, author, dates, parents, and changed files with line counts. For a merge, files are compared with the first parent. files lists the first 200 of total.",
       inputSchema: z.object({ repository, commit: revision }),
       annotations: READ,
     },
@@ -118,7 +127,7 @@ export function createMcpServer(directory = process.cwd()): McpServer {
           commit,
         );
         return {
-          ...withDate(detail),
+          ...withDate(brief(detail)),
           committedDate: isoDate(committedAt),
         };
       }),
@@ -129,7 +138,7 @@ export function createMcpServer(directory = process.cwd()): McpServer {
     {
       title: "Read a diff",
       description:
-        "Reads a patch. With to only: what that commit changed. With from and to: the difference between two commits. With neither: uncommitted changes against HEAD. Pass path to read one file; without it, a long patch is cut and truncated is true.",
+        "Reads a patch. With to only: what that commit changed. With from and to: the difference between two commits. With neither: uncommitted changes against HEAD. A long patch is cut and truncated is true: pass path to read one file at a time. files lists the first 200 of total.",
       inputSchema: z.object({
         repository,
         from: revision.optional(),
@@ -146,18 +155,24 @@ export function createMcpServer(directory = process.cwd()): McpServer {
       run(async () => {
         const { path: top } = await open(place);
         if (from && !to) throw new Error("Pass to together with from.");
-        const { files, total } = to
-          ? from
-            ? await compareCommits(top, from, to)
-            : await readCommit(top, to)
-          : await readChanges(top);
+        const { files, total } = brief(
+          to
+            ? from
+              ? await compareCommits(top, from, to)
+              : await readCommit(top, to)
+            : await readChanges(top),
+        );
         return {
           ...(path ? {} : { files, total }),
-          ...(await readDiff(top, {
-            ...(from ? { from } : {}),
-            ...(to ? { to } : {}),
-            ...(path ? { path } : {}),
-          })),
+          ...(await readDiff(
+            top,
+            {
+              ...(from ? { from } : {}),
+              ...(to ? { to } : {}),
+              ...(path ? { path } : {}),
+            },
+            MAX_PATCH_BYTES,
+          )),
         };
       }),
   );

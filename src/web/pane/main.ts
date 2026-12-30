@@ -2,13 +2,13 @@ import {
   listenTakoInit,
   listenTakoLocation,
 } from "@yuske-nakajima/tako-plugin-kit";
-import { CHANGES_ID } from "../../messages.js";
-import { isJapanese, messages } from "../language.js";
+import { isJapanese } from "../language.js";
 import { App } from "./app.js";
 import { need } from "./dom.js";
 import { listenKeys } from "./keys.js";
 import { readLocation } from "./location.js";
 import { listenPoint } from "./point.js";
+import { createRestore } from "./restore.js";
 
 /** 最初の知らせを待つ時間。この仕組みのない版の tako は答えない。 */
 const ANSWER_MS = 1000;
@@ -52,57 +52,7 @@ const located = new Promise<void>((resolve) => {
 let first: string | null = null;
 let started = false;
 
-let latest = 0;
-let restoring: Promise<void> = Promise.resolve();
-
-/** URL の場所を 1 つずつ順に開く。待つ間に次の場所が届いたら、そちらへ移る。 */
-function restore(text: string | null): Promise<void> {
-  const turn = ++latest;
-  const isLatest = () => turn === latest;
-  const next = restoring.then(() =>
-    isLatest() ? openLocation(text, isLatest) : undefined,
-  );
-  restoring = next.catch(() => {});
-  return next;
-}
-
-/** URL に書かれた場所を開く。リポジトリは、一覧にあるものだけを開く。 */
-async function openLocation(
-  text: string | null,
-  isLatest: () => boolean,
-): Promise<void> {
-  const location = readLocation(text);
-  app.isRestoring = true;
-  try {
-    const { repository, commit, from, ...filter } = location;
-    if (repository) {
-      if (!app.repositories.repositories.some((r) => r.path === repository)) {
-        app.notice.show("place", `${messages.unlisted} ${repository}`);
-        return;
-      }
-      await app.open(repository);
-      if (!isLatest()) return;
-    }
-    const { text: now, path } = app.model.filter;
-    if (now !== filter.text || path !== filter.path) await app.filter(filter);
-    if (!isLatest()) return;
-    const isShown = async (ids: string[]) =>
-      ids.includes(CHANGES_ID)
-        ? app.model.rows.indexOf(CHANGES_ID) >= 0
-        : app.loadAll(ids);
-    if (!commit) {
-      app.select(null);
-      return;
-    }
-    const range = from && (await isShown([commit, from])) ? from : null;
-    if (!range && !(await isShown([commit]))) return;
-    if (!isLatest()) return;
-    app.select({ id: commit, from: range });
-    await app.graph.reveal(commit);
-  } finally {
-    app.isRestoring = false;
-  }
-}
+const restore = createRestore(app);
 
 listenTakoInit(({ theme, reducedMotion, sessionId }) => {
   document.documentElement.dataset.theme = theme;

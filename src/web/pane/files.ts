@@ -19,12 +19,19 @@ const LETTERS: Record<ChangedFile["status"], string> = {
 export class Files {
   readonly #rows = new Map<string, HTMLDetailsElement>();
   readonly element: HTMLElement;
+  readonly #list: string;
+  readonly #missing: boolean;
+  /** 読んだ diff。中身が変わったかを比べるために使う。 */
+  readonly #diffs = new Map<string, string>();
 
   constructor(
-    { files, total }: FileList,
+    list: FileList,
     private readonly query: Record<string, string>,
     opened: ReadonlySet<string>,
   ) {
+    const { files, total, missing } = list;
+    this.#list = JSON.stringify(list);
+    this.#missing = missing;
     this.element = element(
       "section",
       {},
@@ -36,6 +43,7 @@ export class Files {
           { className: "hint" },
           messages.moreFiles(files.length, total),
         ),
+      missing && element("p", { className: "hint" }, messages.missing),
     );
     for (const path of opened) void this.open(path);
   }
@@ -49,7 +57,7 @@ export class Files {
     status.dataset.status = file.status;
     const counts =
       file.added === null
-        ? file.status === "untracked"
+        ? file.status === "untracked" || this.#missing
           ? null
           : element("span", { className: "hint" }, messages.binary)
         : element(
@@ -97,12 +105,27 @@ export class Files {
   }
 
   async #load(path: string, row: HTMLElement): Promise<void> {
+    row.querySelector(".failed")?.remove();
     try {
       const diff = await request<FileDiff>("/diff", { ...this.query, path });
+      this.#diffs.set(path, JSON.stringify(diff));
       row.append(renderDiff(path, diff));
     } catch (error) {
-      row.append(element("p", { className: "hint" }, reasonOf(error)));
+      // 開き直したときに、読み直せるようにする
+      this.#loads.delete(path);
+      row.append(element("p", { className: "hint failed" }, reasonOf(error)));
     }
+  }
+
+  /** 一覧も、開いている diff も同じか。 */
+  equals(other: Files): boolean {
+    return (
+      this.#list === other.#list &&
+      [...this.opened, ...other.opened].every((path) => {
+        const diff = this.#diffs.get(path);
+        return diff !== undefined && diff === other.#diffs.get(path);
+      })
+    );
   }
 
   get opened(): Set<string> {

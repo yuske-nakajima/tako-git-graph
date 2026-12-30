@@ -44,4 +44,25 @@ export function need<T extends HTMLElement>(id: string): T {
   return found as T;
 }
 
+/** 文字をクリップボードに写す。写せなければ false。 */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // 埋め込まれた画面では、clipboard の許可がないことがある
+  }
+  const { activeElement } = document;
+  const input = element("textarea", { className: "copying" });
+  input.value = text;
+  document.body.append(input);
+  input.focus({ preventScroll: true });
+  input.select();
+  const done = document.execCommand("copy");
+  input.remove();
+  if (activeElement instanceof HTMLElement)
+    activeElement.focus({ preventScroll: true });
+  return done;
+}
+
 export const shortId = (id: string) => id.slice(0, 8);

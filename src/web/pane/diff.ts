@@ -18,6 +18,8 @@ export function parsePatch(patch: string): DiffLine[] {
   const texts = patch.split("\n");
   if (texts.at(-1) === "") texts.pop();
   for (const text of texts) {
+    // 変更箇所の行は、空白か + - \\ で始まる。種類の変更では、見出しが 2 度出る
+    if (text.startsWith("diff --git ")) inHunk = false;
     const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
     if (hunk) {
       inHunk = true;

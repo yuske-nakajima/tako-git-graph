@@ -1,15 +1,17 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   utimesSync,
 } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { compareCommits, readChanges, readCommit } from "../src/git/commit.js";
+import { compareCommits, readCommit } from "../src/git/commit.js";
 import { MAX_PATCH_BYTES, readDiff } from "../src/git/diff.js";
 import { History } from "../src/git/log.js";
 import { listRefs } from "../src/git/refs.js";
@@ -20,6 +22,8 @@ import {
   resolveCommit,
 } from "../src/git/repository.js";
 import { searchCommits } from "../src/git/search.js";
+import { readChanges } from "../src/git/working.js";
+import { fingerprint } from "../src/watch.js";
 import { TestRepository, temporaryDirectory } from "./repository.js";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -393,6 +397,149 @@ describe("詳細と diff", () => {
   });
 });
 
+describe("コミット前の変更の見分け", () => {
+  /** a.txt だけのコミットがあるリポジトリ。 */
+  function create(): TestRepository {
+    const repository = TestRepository.create();
+    repository.write("a.txt", "one\n");
+    repository.git("add", ".");
+    repository.commit("root");
+    return repository;
+  }
+  const summary = async ({ path: directory }: TestRepository) => {
+    const { files } = await readChanges(directory);
+    const { changes } = await new History().start(
+      await openRepository(directory),
+    );
+    expect(changes).toBe(files.length);
+    return files.map(({ path: file, status }) => [file, status]);
+  };
+
+  it("衝突が残っているファイルを、衝突として示す", async () => {
+    const repository = create();
+    repository.git("checkout", "--quiet", "-b", "side");
+    repository.write("a.txt", "side\n");
+    repository.git("commit", "--quiet", "-a", "-m", "side");
+    repository.git("checkout", "--quiet", "main");
+    repository.write("a.txt", "main\n");
+    repository.git("commit", "--quiet", "-a", "-m", "main");
+    expect(() => repository.git("merge", "side")).toThrow();
+    expect(await summary(repository)).toEqual([["a.txt", "unmerged"]]);
+  });
+
+  it("ステージしたあとに作業ツリーだけ戻したファイルも示す", async () => {
+    const repository = create();
+    repository.write("a.txt", "staged\n");
+    repository.write("b.txt", "added\n");
+    repository.git("add", ".");
+    repository.write("a.txt", "one\n");
+    repository.git("rm", "--quiet", "--cached", "b.txt");
+    repository.git("add", "b.txt");
+    rmSync(path.join(repository.path, "b.txt"));
+    expect(await summary(repository)).toEqual([
+      ["a.txt", "modified"],
+      ["b.txt", "added"],
+    ]);
+    const one = await readDiff(repository.path, { path: "a.txt" });
+    expect(one.patch).toContain("-one\n+staged\n");
+    const { patch } = await readDiff(repository.path, {});
+    expect(patch).toContain("+staged\n");
+    expect(patch).toContain("+added\n");
+  });
+
+  it("一覧に入りきらない未追跡のファイルも、diff を返す", async () => {
+    const repository = create();
+    for (let index = 0; index < 2001; index += 1)
+      repository.write(`m${index}`, "");
+    repository.write("z.ts", "last\n");
+    const { patch } = await readDiff(repository.path, { path: "z.ts" });
+    expect(patch).toContain("+last\n");
+  });
+
+  it("Git LFS のファイルは、中身が同じなら変更としない", async () => {
+    const repository = create();
+    const content = "\0large\n";
+    const oid = createHash("sha256").update(content).digest("hex");
+    repository.write(".gitattributes", "*.bin filter=lfs\n");
+    repository.write(
+      "a.bin",
+      `version https://git-lfs.github.com/spec/v1\noid sha256:${oid}\nsize ${content.length}\n`,
+    );
+    repository.git("add", ".");
+    repository.commit("lfs");
+    repository.git("config", "filter.lfs.clean", "false");
+    repository.write("a.bin", content);
+    expect(await summary(repository)).toEqual([]);
+    expect((await readDiff(repository.path, {})).patch).toBe("");
+    expect((await readDiff(repository.path, { path: "a.bin" })).patch).toBe("");
+    repository.write("a.bin", content.replace("large", "small"));
+    expect(await summary(repository)).toEqual([["a.bin", "modified"]]);
+  });
+});
+
+describe("一部だけの clone", () => {
+  function create(filter: string): TestRepository {
+    const origin = TestRepository.create();
+    origin.git("config", "uploadpack.allowFilter", "true");
+    for (const text of ["one", "two", "three"]) {
+      origin.write("a.txt", `${text}\n`);
+      origin.git("add", ".");
+      origin.commit(text);
+    }
+    const clone = new TestRepository();
+    clone.git(
+      "clone",
+      "--quiet",
+      `--filter=${filter}`,
+      `file://${origin.path}`,
+      ".",
+    );
+    return clone;
+  }
+
+  it("中身がなくても、説明と変えたファイルの名前を返す", async () => {
+    const clone = create("blob:none");
+    expect(await readCommit(clone.path, "HEAD~1")).toMatchObject({
+      message: "two",
+      missing: true,
+      files: [{ path: "a.txt", status: "modified", added: null }],
+    });
+    await expect(
+      readDiff(clone.path, { to: "HEAD~1", path: "a.txt" }),
+    ).rejects.toMatchObject({ code: "missing" });
+  });
+
+  it("ファイルの一覧がなくても、説明を返す", async () => {
+    const clone = create("tree:0");
+    expect(await readCommit(clone.path, "HEAD~1")).toMatchObject({
+      message: "two",
+      missing: true,
+      files: [],
+    });
+  });
+
+  it("浅い clone に履歴を足すと、並びの印と見張る値が変わる", async () => {
+    const origin = TestRepository.create();
+    for (const text of ["one", "two", "three"]) origin.commit(text);
+    const clone = new TestRepository();
+    clone.git("clone", "--quiet", "--depth=1", `file://${origin.path}`, ".");
+    const repository = await openRepository(clone.path);
+    const history = new History();
+    const read = async () => [
+      (await history.start(repository)).snapshot,
+      await fingerprint(repository),
+    ];
+    const seen = [await read()];
+    clone.git("fetch", "--quiet", "--deepen=1");
+    seen.push(await read());
+    clone.git("fetch", "--quiet", "--unshallow");
+    seen.push(await read());
+    expect(new Set(seen.map(([snapshot]) => snapshot)).size).toBe(3);
+    expect(new Set(seen.map(([, value]) => value)).size).toBe(3);
+    expect((await history.start(repository)).shallow).toBe(false);
+  });
+});
+
 describe("リポジトリを見つける", () => {
   it("下のディレクトリーからでも、一番上を開く", async () => {
     const repository = TestRepository.create();
@@ -439,6 +586,21 @@ describe("リポジトリを見つける", () => {
     expect(await listWorktrees(place)).toEqual([mine, other]);
     // 離れた場所の作業ツリーは、worktree の側からはわからない
     expect(await listWorktrees(tree)).toEqual([other]);
+  });
+
+  it("bare の本体を、開いたときと同じ場所で挙げる", async () => {
+    const origin = TestRepository.create();
+    origin.commit("root");
+    const parent = new TestRepository();
+    parent.git("clone", "--quiet", "--bare", origin.path, "proj/.git");
+    const place = path.join(parent.path, "proj/.git");
+    expect(await openRepository(path.dirname(place))).toEqual({
+      path: place,
+      bare: true,
+    });
+    expect(await listWorktrees(place)).toEqual([
+      { path: place, name: "proj", worktree: false },
+    ]);
   });
 
   it("リポジトリでない場所は断り、直下のリポジトリを挙げる", async () => {

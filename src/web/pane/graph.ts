@@ -61,9 +61,26 @@ export class Graph {
     this.#measure();
   }
 
-  #measure(): void {
+  #resize(): void {
     const { clientWidth, clientHeight } = this.#viewport;
-    this.camera.resize(clientWidth, clientHeight);
+    const { width, height } = this.camera;
+    if (clientWidth !== width || clientHeight !== height)
+      this.camera.resize(clientWidth, clientHeight);
+  }
+
+  /** 大きさが変わっても、見えていた選んだ行を隠さない。 */
+  #measure(): void {
+    const { camera } = this;
+    const { selected } = this.#scene;
+    const isInView = () =>
+      selected >= 0 &&
+      camera.top(selected) >= 0 &&
+      camera.top(selected + 1) <= camera.height;
+    const wasInView = isInView();
+    this.#resize();
+    if (!wasInView || isInView() || camera.isMoving || camera.height === 0)
+      return;
+    if (this.selection) void this.reveal(this.selection.id);
   }
 
   set reducedMotion(value: boolean) {
@@ -153,6 +170,8 @@ export class Graph {
   ): Promise<void> {
     const row = this.model.rows.indexOf(id);
     if (row < 0) return;
+    // 詳細の欄を開いた直後は、縮んだ大きさがまだ届いていない
+    this.#resize();
     const column = this.model.rows.graph.rows[row]?.column ?? 0;
     await this.camera.flyTo(row, column, options);
   }

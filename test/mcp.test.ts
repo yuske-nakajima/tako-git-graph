@@ -94,6 +94,21 @@ describe("ツール", () => {
     });
   });
 
+  it("長い diff は、会話に収まる長さで切る", async () => {
+    const git = TestRepository.create();
+    git.write("big.txt", "0123456789\n".repeat(20_000));
+    for (let index = 0; index < 300; index += 1) git.write(`f${index}`, "x\n");
+    git.git("add", ".");
+    const to = git.commit("big");
+    const { call } = await connect(git.path);
+    const diff = await call("get_diff", { to });
+    expect(diff).toMatchObject({ truncated: true, total: 301 });
+    expect(JSON.stringify(diff).length).toBeLessThan(70_000);
+    const commit = await call("get_commit", { commit: to });
+    expect(commit.total).toBe(301);
+    expect(commit.files).toHaveLength(200);
+  });
+
   it("誤りの理由を返す", async () => {
     const { call } = await connect(temporaryDirectory());
     expect(await call("list_commits")).toMatchObject({

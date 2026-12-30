@@ -1,13 +1,7 @@
-import type {
-  ChangedFile,
-  CommitDetail,
-  Comparison,
-  FileList,
-} from "../messages.js";
-import { listChanges } from "./changes.js";
-import { changedFiles, emptyTree, headOrEmpty, limitFiles } from "./files.js";
+import type { CommitDetail, Comparison } from "../messages.js";
+import { changedFiles, emptyTree, limitFiles } from "./files.js";
 import { resolveCommit } from "./repository.js";
-import { gitText, withoutFilters } from "./run.js";
+import { gitText } from "./run.js";
 
 /** 浅い clone の端か。親はあるが、読めない。 */
 export async function isBoundary(
@@ -47,7 +41,7 @@ export async function readCommit(
   const parents = [...new Set(parentIds.split(" ").filter(Boolean))];
   const boundary = parents.length === 0 && (await isBoundary(directory, id));
   const files = boundary
-    ? []
+    ? { files: [], missing: false }
     : await changedFiles(directory, [
         parents[0] ?? (await emptyTree(directory)),
         id,
@@ -81,28 +75,4 @@ export async function compareCommits(
     gitText(directory, ["rev-list", "--count", `${from}..${to}`]),
   ]);
   return { from, to, commits: Number(commits), ...limitFiles(files) };
-}
-
-/** コミット前の変更。ステージしたものと、していないものを合わせて HEAD と比べる。 */
-export async function readChanges(directory: string): Promise<FileList> {
-  const [changes, config, head] = await Promise.all([
-    listChanges(directory),
-    withoutFilters(directory),
-    headOrEmpty(directory),
-  ]);
-  const tracked = await changedFiles(directory, [head], config);
-  // 追跡をやめて残したファイルは、削除と未追跡の両方に出る
-  const known = new Set(tracked.map(({ path: file }) => file));
-  const untracked = changes
-    .filter(({ code, path: file }) => code === "??" && !known.has(file))
-    .map(
-      ({ path: file }): ChangedFile => ({
-        path: file,
-        from: null,
-        status: "untracked",
-        added: null,
-        removed: null,
-      }),
-    );
-  return limitFiles([...tracked, ...untracked]);
 }

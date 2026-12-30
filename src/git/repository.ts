@@ -59,8 +59,20 @@ export async function listWorktrees(
     const fields = record.split("\0");
     let place = fields[0]?.startsWith("worktree ") ? fields[0].slice(9) : null;
     if (!place) continue;
+    if (main && fields.includes("bare")) {
+      // 本体が proj/.git のとき、git は proj を返す
+      main = false;
+      place = common ?? place;
+      const name = path.basename(place);
+      found.push({
+        path: place,
+        name: name === ".git" ? path.basename(path.dirname(place)) : name,
+        worktree: false,
+      });
+      continue;
+    }
     // サブモジュールなどでは、本体の場所として git のディレクトリーが返る
-    if (main && place === common && !fields.includes("bare")) {
+    if (main && place === common) {
       main = false;
       if (own !== common) continue;
       place = (await openRepository(directory)).path;

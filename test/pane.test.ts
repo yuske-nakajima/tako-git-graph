@@ -4,6 +4,9 @@ import { CHANGES_ID } from "../src/messages.js";
 import { askText, createAsk } from "../src/web/pane/ask.js";
 import { Camera, LANE, MAX_SCALE, ROW } from "../src/web/pane/camera.js";
 import { parsePatch, renderDiff, selectedLines } from "../src/web/pane/diff.js";
+import { copyText } from "../src/web/pane/dom.js";
+import { Files } from "../src/web/pane/files.js";
+import { listenGestures } from "../src/web/pane/gestures.js";
 import { readLocation, writeLocation } from "../src/web/pane/location.js";
 import { Model } from "../src/web/pane/model.js";
 import { Toolbar } from "../src/web/pane/toolbar.js";
@@ -37,6 +40,29 @@ describe("diff", () => {
       ["added", null, 2],
       ["same", 3, 3],
       ["note", null, null],
+    ]);
+  });
+
+  it("種類の変更で 2 つに分かれた patch の、見出しを行にしない", () => {
+    const patch = `diff --git a/a b/a
+deleted file mode 100644
+--- a/a
++++ /dev/null
+@@ -1 +0,0 @@
+-text
+diff --git a/a b/a
+new file mode 120000
+index 0000000..1111111
+--- /dev/null
++++ b/a
+@@ -0,0 +1 @@
++target
+`;
+    expect(parsePatch(patch).map(({ text }) => text)).toEqual([
+      "@@ -1 +0,0 @@",
+      "-text",
+      "@@ -0,0 +1 @@",
+      "+target",
     ]);
   });
 
@@ -138,6 +164,27 @@ describe("質問の欄", () => {
     expect(sent[0]).toContain("+a");
   });
 
+  it("更新で選んだ文字が消えても、選んでいた行を送る", async () => {
+    let chosen: typeof lines | null = lines;
+    const { ask, sent } = create(() => chosen);
+    ask.keep();
+    chosen = null;
+    expect(ask.element.textContent).toContain("a.txt");
+    const press = async () => {
+      ask.element.querySelector("button")?.click();
+      const { length } = sent;
+      await expect.poll(() => sent.length).toBeGreaterThan(length - 1);
+      await new Promise((resolve) => setTimeout(resolve));
+      return sent.at(-1);
+    };
+    expect(await press()).toContain("+a");
+    chosen = lines;
+    ask.keep();
+    chosen = null;
+    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(await press()).not.toContain("+a");
+  });
+
   it("変換を確定する Enter では送らない", async () => {
     const { input, sent } = create(() => null);
     const press = (init: KeyboardEventInit) =>
@@ -175,7 +222,110 @@ describe("上の欄", () => {
   });
 });
 
+describe("コピー", () => {
+  it("clipboard を使えない画面では、選んで写す", async () => {
+    vi.stubGlobal("navigator", {
+      clipboard: { writeText: () => Promise.reject(new Error("denied")) },
+    });
+    let copied = "";
+    Object.assign(document, {
+      execCommand: () => {
+        const input = document.activeElement as HTMLTextAreaElement;
+        copied = input.value.slice(input.selectionStart, input.selectionEnd);
+        return true;
+      },
+    });
+    expect(await copyText("abc")).toBe(true);
+    expect(copied).toBe("abc");
+    expect(document.querySelector("textarea")).toBeNull();
+  });
+});
+
+describe("変えたファイルの一覧", () => {
+  it("diff を読めなかったら、開き直したときに読み直す", async () => {
+    let ok = false;
+    vi.stubGlobal("fetch", async () => ({
+      ok,
+      json: async () => ({ patch: PATCH, truncated: false }),
+    }));
+    const file = {
+      path: "a.txt",
+      from: null,
+      status: "modified" as const,
+      added: 1,
+      removed: 1,
+    };
+    const files = new Files(
+      { files: [file], total: 1, missing: false },
+      {},
+      new Set(),
+    );
+    const row = await files.open("a.txt");
+    expect(row?.querySelector(".diff")).toBeNull();
+    ok = true;
+    await files.open("a.txt");
+    expect(row?.querySelectorAll(".diff")).toHaveLength(1);
+    expect(row?.querySelectorAll("p")).toHaveLength(0);
+  });
+});
+
+describe("グラフの操作", () => {
+  function create() {
+    const viewport = document.createElement("div");
+    viewport.innerHTML = '<div data-id="c1"></div>';
+    viewport.setPointerCapture = () => {};
+    const camera = new Camera(() => {});
+    Object.assign(camera, { rows: 100, columns: 2 });
+    camera.resize(400, 280);
+    camera.jump(0, 500);
+    const picked: string[] = [];
+    listenGestures(viewport, camera, { onPick: (id) => picked.push(id) });
+    const send = (type: string, init: PointerEventInit) =>
+      viewport.firstElementChild?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, pointerId: 1, ...init }),
+      );
+    return { camera, picked, send };
+  }
+
+  it("押したまま動かすと、グラフが動く", () => {
+    const { camera, send } = create();
+    send("pointerdown", { buttons: 1 });
+    send("pointermove", { buttons: 1, clientY: 100 });
+    expect(camera.y).toBe(400);
+  });
+
+  it("離した知らせが届かなくても、押していないマウスでは動かない", () => {
+    const { camera, picked, send } = create();
+    send("pointerdown", { buttons: 1, ctrlKey: true });
+    send("pointermove", { buttons: 0, clientY: 100 });
+    send("pointerdown", { buttons: 1 });
+    send("pointermove", { buttons: 0, clientY: 200 });
+    expect(camera.y).toBe(500);
+    send("pointerdown", { buttons: 1 });
+    send("click", {});
+    expect(picked).toEqual(["c1"]);
+  });
+});
+
 describe("変化の受け取り", () => {
+  it("更新に失敗したら、少し待って読み直す", async () => {
+    vi.stubGlobal("EventSource", EventTarget);
+    let failures = 2;
+    const [onUpdate, onError] = [vi.fn(), vi.fn()];
+    onUpdate.mockImplementation(async () => {
+      if (failures-- > 0) throw new Error("x");
+    });
+    const updates = new Updates({ onUpdate, onError, onConnection() {} }, 1);
+    updates.request();
+    await expect.poll(() => onUpdate.mock.calls.length).toBe(3);
+    expect(onError).toHaveBeenCalledTimes(2);
+    failures = Number.POSITIVE_INFINITY;
+    updates.request();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // 直らない誤りを、いつまでも繰り返さない
+    expect(onUpdate.mock.calls.length).toBeLessThan(10);
+  });
+
   it("見えていない間は、接続を閉じる", () => {
     const open = new Set<EventTarget>();
     vi.stubGlobal(
@@ -417,6 +567,30 @@ describe("読み込んだ履歴", () => {
     await refreshing;
     expect(model.repository).toBe("/new");
     expect(model.rows.commits.map(({ id }) => id)).toEqual(["c50", "c51"]);
+  });
+
+  it("サーバーが 1 度に返す数より深く読んでいても、更新で縮まない", async () => {
+    let snapshot = "s1";
+    serve({
+      "/graph": (query) => ({
+        ...info,
+        snapshot,
+        commits: page(0, Math.min(3, Number(query.get("count")))),
+        done: false,
+      }),
+      "/commits": (query) => ({
+        commits: page(Number(query.get("skip")), 3),
+        done: false,
+      }),
+    });
+    const model = new Model();
+    await model.open("/work");
+    await model.loadMore();
+    await model.loadMore();
+    snapshot = "s2";
+    await model.refresh();
+    expect(model.info?.snapshot).toBe("s2");
+    expect(model.rows.indexOf("c8")).toBe(9);
   });
 
   it("サーバーが並びを忘れていたら、読み直してから探す", async () => {

@@ -51,12 +51,20 @@ export function askText(
   return text.join("\n");
 }
 
+export interface Ask {
+  element: HTMLElement;
+  /** 選んだ場所が変わった。前の場所の行と知らせを残さない。 */
+  reset: () => void;
+  /** diff を入れ替えると選んだ文字が外れるので、その前に覚える。 */
+  keep: () => void;
+}
+
 /** 選んだ場所について、開いている会話で聞く欄。 */
 export function createAsk(
   getPlace: () => Place | null,
   getLines: () => SelectedLines | null,
   sendText = sendTakoMessage,
-): { element: HTMLElement; reset: () => void } {
+): Ask {
   const input = element("textarea");
   input.rows = 1;
   input.placeholder = messages.askPlaceholder;
@@ -91,12 +99,26 @@ export function createAsk(
     event.preventDefault();
     void send();
   });
+  const panel = element("div", { className: "ask" }, input, ask, status);
+  const reset = () => {
+    lines = null;
+    status.textContent = messages.askHint;
+  };
+  // 文字を選び直すときと同じように、ほかの場所を押したら外す
+  document.addEventListener("pointerdown", ({ target }) => {
+    if (lines && !panel.contains(target as Node)) reset();
+  });
   return {
-    element: element("div", { className: "ask" }, input, ask, status),
-    /** 選んだ場所が変わった。前の場所の行と知らせを残さない。 */
-    reset: () => {
-      lines = null;
-      status.textContent = messages.askHint;
+    element: panel,
+    reset,
+    keep: () => {
+      const now = getLines();
+      if (!now) return;
+      lines = now;
+      status.textContent = messages.askKept(
+        now.path,
+        messages.askLines(now.side, now.from, now.to),
+      );
     },
   };
 }

@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import type { GraphRef, Head, RefKind } from "../messages.js";
 import { gitText } from "./run.js";
 
@@ -47,6 +49,22 @@ export async function readHead(directory: string): Promise<Head> {
     commit: commit.trim() || null,
     branch: branch.trim().replace(/^refs\/heads\//, "") || null,
   };
+}
+
+/**
+ * 浅い clone が、どこまでの履歴を持っているか。履歴を足すと変わる。
+ * @returns 浅い clone でなければ空
+ */
+export async function readShallow(directory: string): Promise<string> {
+  const place = (
+    await gitText(directory, ["rev-parse", "--git-path", "shallow"])
+  ).replace(/\r?\n$/, "");
+  return readFile(path.resolve(directory, place), "utf8").catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    },
+  );
 }
 
 /** 履歴をたどる始点。 */

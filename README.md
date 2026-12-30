@@ -34,7 +34,7 @@ Open "Git Graph" from tako's sidebar. It shows the repository in the session's w
 
 Ask "when did this change?" or "show me that commit". Claude reads the history with `list_commits`, `get_commit`, `get_diff`, and `list_branches`, then opens the commit in the graph and lights it up.
 
-The plugin only reads. It has no way to check out, commit, or rebase, and it does not run your repository's hooks, filters, or external diff tools.
+The plugin only reads. It has no way to check out, commit, or rebase, and it does not run your repository's hooks, filters, or external diff tools. Because filters do not run, a file that uses one other than Git LFS (git-crypt, for example) can appear as changed when only its timestamp changed.
 
 ## Develop
 

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { GraphCommit, GraphPage, GraphStart } from "../messages.js";
 import { countChanges } from "./changes.js";
 import { FIELDS, format, LOG, toCommit } from "./commit-fields.js";
-import { listRefs, readHead, tipsOf } from "./refs.js";
+import { listRefs, readHead, readShallow, tipsOf } from "./refs.js";
 import type { Repository } from "./repository.js";
 import { GitError, gitText, runGit } from "./run.js";
 
@@ -68,11 +68,11 @@ export class History {
       readHead(directory),
       listRefs(directory),
       bare ? 0 : countChanges(directory),
-      gitText(directory, ["rev-parse", "--is-shallow-repository"]),
+      readShallow(directory),
     ]);
     const tips = tipsOf(head, refs);
     const snapshot = createHash("sha256")
-      .update([directory, ...tips].join("\0"))
+      .update([directory, shallow, ...tips].join("\0"))
       .digest("hex");
     const known = this.#snapshots.get(directory) ?? new Map();
     remember(known, snapshot, tips, MAX_SNAPSHOTS);
@@ -84,7 +84,7 @@ export class History {
       head,
       refs,
       changes,
-      shallow: shallow.trim() === "true",
+      shallow: shallow !== "",
     };
   }
 

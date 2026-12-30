@@ -74,6 +74,10 @@ export class Camera {
     };
   }
 
+  get isMoving(): boolean {
+    return this.#goal !== null;
+  }
+
   /** 拡大率 scale のときに見える、グラフの横の範囲。 */
   #span(scale: number): number {
     return Math.min(

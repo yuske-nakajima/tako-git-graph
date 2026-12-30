@@ -41,16 +41,22 @@ export function listenGestures(
   let dragged = false;
   let start: PointerEvent | null = null;
   viewport.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
     if (pointers.size === 0) {
       dragged = false;
       start = event;
     }
+    // macOS では、ctrl を押したクリックでメニューが開く
+    if (event.button !== 0 || event.ctrlKey) return;
     pointers.set(event.pointerId, event);
   });
   viewport.addEventListener("pointermove", (event) => {
     const last = pointers.get(event.pointerId);
     if (!last || !start) return;
+    // メニューなどが開くと、離したことが届かない
+    if (event.buttons === 0) {
+      pointers.delete(event.pointerId);
+      return;
+    }
     const moved = Math.hypot(
       event.clientX - start.clientX,
       event.clientY - start.clientY,

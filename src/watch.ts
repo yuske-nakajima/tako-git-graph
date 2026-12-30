@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { listChanges } from "./git/changes.js";
-import { listRefs, readHead } from "./git/refs.js";
+import { listRefs, readHead, readShallow } from "./git/refs.js";
 import type { Repository } from "./git/repository.js";
 
 const INTERVAL_MS = 1500;
@@ -11,14 +11,15 @@ const REST_RATIO = 10;
 /** 日時まで見る、変わったファイルの数。 */
 const MAX_FILES = 200;
 
-/** コミット、ブランチ、作業中のファイルのどれかが変わると変わる値。 */
+/** コミット、ブランチ、持っている履歴、作業中のファイルのどれかが変わると変わる値。 */
 export async function fingerprint({
   path: directory,
   bare,
 }: Repository): Promise<string> {
-  const [head, refs, changes] = await Promise.all([
+  const [head, refs, shallow, changes] = await Promise.all([
     readHead(directory),
     listRefs(directory),
+    readShallow(directory),
     bare ? [] : listChanges(directory),
   ]);
   const times = await Promise.all(
@@ -30,7 +31,7 @@ export async function fingerprint({
     ),
   );
   return createHash("sha256")
-    .update(JSON.stringify([head, refs, changes, times]))
+    .update(JSON.stringify([head, refs, shallow, changes, times]))
     .digest("hex");
 }
 

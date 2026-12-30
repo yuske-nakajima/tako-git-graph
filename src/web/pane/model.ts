@@ -65,6 +65,23 @@ export class Model {
     this.#loading = null;
   }
 
+  /** 先頭から count 件を読む。サーバーが 1 度に返す数より多ければ、分けて読む。 */
+  async #read(repository: string, count: number): Promise<GraphStart> {
+    const start = await request<GraphStart>("/graph", { repository, count });
+    while (!start.done && start.commits.length < count) {
+      const { commits, done } = await request<GraphPage>("/commits", {
+        repository,
+        snapshot: start.snapshot,
+        skip: start.commits.length,
+        count: count - start.commits.length,
+      });
+      if (commits.length === 0) break;
+      start.commits = start.commits.concat(commits);
+      start.done = done;
+    }
+    return start;
+  }
+
   /** @returns 読んでいる間に別の表示へ移ったら false */
   async open(repository: string): Promise<boolean> {
     const turn = ++this.#turn;
@@ -100,10 +117,7 @@ export class Model {
       now.changes > 0 === info.changes > 0;
     const start = same
       ? null
-      : await request<GraphStart>("/graph", {
-          repository,
-          count: Math.max(PAGE, this.#loaded),
-        });
+      : await this.#read(repository, Math.max(PAGE, this.#loaded));
     const found =
       !same && this.filtering
         ? await this.#find(repository, this.filter)

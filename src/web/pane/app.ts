@@ -136,7 +136,7 @@ export class App {
     this.#toolbar.filter = this.model.filter;
     this.#show(false);
     this.#updates.watch(path);
-    this.#locate(replace);
+    this.locate(replace);
     await this.listRepositories();
   }
 
@@ -145,13 +145,17 @@ export class App {
     this.#updates.request();
   }
 
+  /** 利用者が選ぶか絞り込んだ回数。URL の場所を開く間に、操作されたかを確かめる。 */
+  actions = 0;
+
   /** @param isTyped 上の欄に打たれた条件か。続きを打っている途中の欄を書き換えない */
   async filter(filter: Filter, replace = true, isTyped = false): Promise<void> {
+    if (isTyped) this.actions += 1;
     if (!(await this.model.search(filter))) return;
     if (!isTyped) this.#toolbar.filter = filter;
     this.notice.clear("failure");
     this.#show(false);
-    this.#locate(replace);
+    this.locate(replace);
     // 絞り込みを外したら、選んでいたコミットのところへ戻る
     const { selection } = this.graph;
     if (!selection) return;
@@ -179,13 +183,15 @@ export class App {
   }
 
   select(selection: Selection | null, replace = false): void {
+    this.actions += 1;
     this.graph.select(selection);
     this.#showDetail();
-    this.#locate(replace);
+    this.locate(replace);
   }
 
   /** 押した行を選ぶ。extend なら、選んでいた行からの範囲にする。 */
   async pick(id: string, extend: boolean, replace = false): Promise<void> {
+    this.actions += 1;
     const { selection } = this.graph;
     const anchor = selection?.from ?? selection?.id;
     const isRange =
@@ -221,6 +227,7 @@ export class App {
   }
 
   async go(id: string): Promise<boolean> {
+    this.actions += 1;
     if (!(await this.load(id))) {
       this.notice.show("failure", messages.notFound);
       return false;
@@ -237,7 +244,8 @@ export class App {
     return { repository, commit: id, from, ...filter };
   }
 
-  #locate(replace: boolean): void {
+  /** 見ている場所を URL に書く。 */
+  locate(replace: boolean): void {
     if (this.isRestoring) return;
     setTakoLocation(writeLocation(this.location), { replace });
   }

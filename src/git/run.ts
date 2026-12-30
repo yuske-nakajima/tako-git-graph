@@ -1,7 +1,13 @@
 import { spawn } from "node:child_process";
 
 export type GitErrorCode =
-  "not-repository" | "not-found" | "stale" | "invalid" | "no-git" | "failed";
+  | "not-repository"
+  | "not-found"
+  | "stale"
+  | "invalid"
+  | "no-git"
+  | "missing"
+  | "failed";
 
 /** 利用者に理由を示せる誤り。 */
 export class GitError extends Error {
@@ -129,6 +135,14 @@ export function runGit(
       else if (/not a git repository/i.test(errors))
         reject(
           new GitError("not-repository", "git のリポジトリではありません"),
+        );
+      else if (
+        /lazy fetching disabled|unable to read (?:tree|[0-9a-f]{40})/i.test(
+          errors,
+        )
+      )
+        reject(
+          new GitError("missing", "この clone は、変更の中身を持っていません"),
         );
       else
         reject(new GitError("failed", errors.trim() || "git が失敗しました"));

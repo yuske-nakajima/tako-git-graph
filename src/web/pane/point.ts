@@ -95,8 +95,7 @@ export async function point(
     return false;
   }
   app.notice.clear("failure");
-  const file = target.path ? await app.detail.openFile(target.path) : null;
-  if (target.path && !file) return false;
+  if (target.path && !(await app.detail.openFile(target.path))) return false;
   const { selection, camera } = app.graph;
   if (!selection) return false;
   const { kind, style, message } = request;
@@ -112,7 +111,9 @@ export async function point(
             ? 1
             : camera.scale,
     })
-    .then(() => {
+    .then(async () => {
+      // 移る間に読み直すと、開いた要素が入れ替わる
+      const file = target.path ? await app.detail.openFile(target.path) : null;
       // 移る間に、別のコミットが選ばれた
       if (app.graph.selection !== selection) return;
       if (!isHighlight) {
@@ -126,7 +127,8 @@ export async function point(
           message,
           reducedMotion: camera.reducedMotion,
         });
-    });
+    })
+    .catch((error) => app.fail(error));
   return true;
 }
 

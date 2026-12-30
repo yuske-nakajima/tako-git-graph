@@ -68,7 +68,7 @@ export interface ChangedFile {
   /** 名前を変える前のパス。 */
   from: string | null;
   status: FileStatus;
-  /** バイナリーなら null。 */
+  /** バイナリーか、中身を持っていなければ null。 */
   added: number | null;
   removed: number | null;
 }
@@ -77,6 +77,8 @@ export interface FileList {
   files: ChangedFile[];
   /** すべてのファイルの数。files は途中までのことがある。 */
   total: number;
+  /** 一部だけの clone で、比べる中身を持っていないか。行数か、一覧のすべてが欠ける。 */
+  missing: boolean;
 }
 
 export interface CommitDetail extends GraphCommit, FileList {

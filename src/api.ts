@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
-import { compareCommits, readChanges, readCommit } from "./git/commit.js";
+import { compareCommits, readCommit } from "./git/commit.js";
 import { readDiff } from "./git/diff.js";
 import { type History, latestCommit, PAGE_SIZE } from "./git/log.js";
 import {
@@ -11,6 +11,7 @@ import {
   resolveCommit,
 } from "./git/repository.js";
 import { searchCommits } from "./git/search.js";
+import { readChanges } from "./git/working.js";
 import type { RepositoryInfo, RepositoryList } from "./messages.js";
 import type { Places } from "./places.js";
 import type { Watcher } from "./watch.js";
@@ -81,6 +82,8 @@ export function createApi({
   };
 
   const sendChanges = (response: ServerResponse, repository: Repository) => {
+    // 開いている間に切れた接続には、close がもう届かない
+    if (response.destroyed) return;
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.write(":\n\n");
     const stop = watcher.watch(repository, () =>
