@@ -56,15 +56,11 @@ button.primary {
   border-bottom: 1px solid var(--tako-color-border);
 }
 
-#toolbar > :is(select, input) {
-  flex: 1 1 120px;
+#toolbar > input {
+  flex: 1 1 160px;
   min-width: 0;
   padding: 0 var(--tako-space-sm);
   text-overflow: ellipsis;
-}
-
-#toolbar > input {
-  flex-basis: 160px;
 }
 
 .group {

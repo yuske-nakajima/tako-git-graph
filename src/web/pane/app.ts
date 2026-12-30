@@ -88,7 +88,8 @@ export class App {
   /** 読み込んだ履歴を画面に出す。keep なら、見ている位置を保つ。 */
   show(keep: boolean): void {
     this.graph.update(keep);
-    this.#toolbar.setRefs(this.model.info?.refs ?? []);
+    const { refs = [], head } = this.model.info ?? {};
+    this.#toolbar.setRefs(refs, head?.branch ?? null);
     this.showRepositories();
     this.#showStatus();
   }

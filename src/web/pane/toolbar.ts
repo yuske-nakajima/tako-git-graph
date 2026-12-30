@@ -7,6 +7,7 @@ import { messages } from "../language.js";
 import { button, element, need } from "./dom.js";
 import type { Filter } from "./history.js";
 import { Picker } from "./picker.js";
+import { RefPicker } from "./ref-picker.js";
 
 const TYPING_MS = 250;
 
@@ -32,16 +33,10 @@ function searchInput(label: string): HTMLInputElement {
   return input;
 }
 
-const optionOf = (label: string, value: string) => {
-  const option = element("option", {}, label);
-  option.value = value;
-  return option;
-};
-
 /** リポジトリの切り替え、絞り込み、移動、拡大縮小。 */
 export class Toolbar {
   readonly #picker: Picker;
-  readonly #refs = labeled(element("select"), messages.jump);
+  readonly #refs: RefPicker;
   readonly #text = searchInput(messages.search);
   readonly #path = searchInput(messages.searchPath);
   #timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,11 +46,7 @@ export class Toolbar {
       load: handlers.loadChoices,
       onPick: handlers.onRepository,
     });
-    this.#refs.addEventListener("change", () => {
-      const { value } = this.#refs;
-      this.#refs.value = "";
-      if (value) handlers.onJump(value);
-    });
+    this.#refs = new RefPicker(handlers.onJump);
     const filter = () => {
       clearTimeout(this.#timer);
       this.#timer = setTimeout(() => handlers.onFilter(this.filter), TYPING_MS);
@@ -65,7 +56,7 @@ export class Toolbar {
 
     need("toolbar").append(
       this.#picker.element,
-      this.#refs,
+      this.#refs.element,
       element(
         "div",
         { className: "group" },
@@ -97,23 +88,8 @@ export class Toolbar {
     );
   }
 
-  setRefs(refs: readonly GraphRef[]): void {
-    const group = (kind: GraphRef["kind"], label: string) => {
-      const items = refs.filter((ref) => ref.kind === kind);
-      if (items.length === 0) return [];
-      const created = element("optgroup");
-      created.label = label;
-      created.append(
-        ...items.map(({ name, commit }) => optionOf(name, commit)),
-      );
-      return [created];
-    };
-    this.#refs.replaceChildren(
-      optionOf(messages.jumpTo, ""),
-      ...group("branch", messages.branches),
-      ...group("remote", messages.remotes),
-      ...group("tag", messages.tags),
-    );
-    this.#refs.disabled = refs.length === 0;
+  /** @param branch 今のブランチ */
+  setRefs(refs: readonly GraphRef[], branch: string | null): void {
+    this.#refs.set(refs, branch);
   }
 }

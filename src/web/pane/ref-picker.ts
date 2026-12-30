@@ -1,0 +1,168 @@
+import type { GraphRef, RefKind } from "../../messages.js";
+import { messages } from "../language.js";
+import { groupOf, includesWords, nameText } from "./choices.js";
+import { element } from "./dom.js";
+import { Dropdown } from "./dropdown.js";
+import { type RefNode, refTree } from "./ref-tree.js";
+
+const KINDS: [RefKind, string][] = [
+  ["branch", messages.branches],
+  ["remote", messages.remotes],
+  ["tag", messages.tags],
+];
+
+/** 検索と折りたたみのある、ブランチとタグの一覧。 */
+export class RefPicker {
+  readonly #dropdown = new Dropdown({
+    id: "refs",
+    label: messages.jump,
+    search: messages.refSearch,
+    role: "tree",
+    onOpen: () => this.#render(),
+    onInput: () => {
+      this.#closed.clear();
+      this.#render();
+    },
+    onKey: (key, active) => this.#onKey(key, active),
+  });
+  #refs: readonly GraphRef[] = [];
+  #branch: string | null = null;
+  /** 開いたまとまり。 */
+  readonly #opened = new Set<string>();
+  /** 検索では開いて出すので、閉じたほうを覚える。 */
+  readonly #closed = new Set<string>();
+
+  constructor(private readonly onPick: (commit: string) => void) {
+    const { button } = this.#dropdown;
+    button.textContent = messages.jumpTo;
+    button.title = messages.jump;
+    button.setAttribute("aria-label", messages.jump);
+    this.set([], null);
+  }
+
+  get element(): HTMLElement {
+    return this.#dropdown.element;
+  }
+
+  /** @param branch 今のブランチ */
+  set(refs: readonly GraphRef[], branch: string | null): void {
+    this.#refs = refs;
+    this.#branch = branch;
+    const { isOpen, button } = this.#dropdown;
+    if (isOpen && refs.length === 0) this.#dropdown.close();
+    button.disabled = refs.length === 0;
+    if (this.#dropdown.isOpen) this.#render(this.#activeKey);
+  }
+
+  get #activeKey(): string | undefined {
+    return this.#dropdown.options.find(
+      (option) => option.getAttribute("aria-selected") === "true",
+    )?.dataset.key;
+  }
+
+  #isOpen(key: string): boolean {
+    return this.#dropdown.text ? !this.#closed.has(key) : this.#opened.has(key);
+  }
+
+  #toggle(key: string): void {
+    const set = this.#dropdown.text ? this.#closed : this.#opened;
+    if (!set.delete(key)) set.add(key);
+    this.#render(key);
+  }
+
+  /** 打っている間は、左右のキーを文字の移動に使う。 */
+  #onKey(key: string, active: HTMLElement | undefined): boolean {
+    const isRight = key === "ArrowRight";
+    if (!active || this.#dropdown.text || !(isRight || key === "ArrowLeft"))
+      return false;
+    const { options } = this.#dropdown;
+    const at = options.indexOf(active);
+    const expanded = active.getAttribute("aria-expanded");
+    const level = Number(active.getAttribute("aria-level"));
+    if (expanded === String(!isRight)) this.#toggle(active.dataset.key ?? "");
+    else if (isRight) {
+      if (expanded) this.#dropdown.activate(at + 1);
+    } else if (level > 1)
+      this.#dropdown.activate(
+        options
+          .slice(0, at)
+          .findLastIndex(
+            (option) => Number(option.getAttribute("aria-level")) < level,
+          ),
+      );
+    return true;
+  }
+
+  #item(node: RefNode, level: number): HTMLElement {
+    const { key, label, ref, count } = node;
+    const item = element(
+      "div",
+      { title: ref?.name ?? label },
+      nameText(label),
+      !ref && element("span", { className: "picker-count" }, String(count)),
+    );
+    item.dataset.key = key;
+    item.setAttribute("role", "treeitem");
+    item.setAttribute("aria-level", String(level));
+    item.style.setProperty("--level", String(level - 1));
+    if (!ref) item.setAttribute("aria-expanded", String(this.#isOpen(key)));
+    item.addEventListener("click", () => {
+      if (!ref) {
+        this.#toggle(key);
+        return;
+      }
+      this.#dropdown.close();
+      this.onPick(ref.commit);
+    });
+    return item;
+  }
+
+  #items(nodes: readonly RefNode[], level = 1): HTMLElement[] {
+    return nodes.flatMap((node) => [
+      this.#item(node, level),
+      ...(this.#isOpen(node.key) ? this.#items(node.children, level + 1) : []),
+    ]);
+  }
+
+  /** 今のブランチは、まとまりに入れずに一番上に出す。 */
+  #current(refs: readonly GraphRef[]): HTMLElement[] {
+    return refs.map((ref) => {
+      const key = `${ref.kind}:${ref.name}`;
+      const item = this.#item(
+        { key, label: ref.name, ref, children: [], count: 1 },
+        1,
+      );
+      item.setAttribute("aria-current", "true");
+      return item;
+    });
+  }
+
+  /** @param active 選んでおく項目。省くと、検索では最初の名前、ほかでは先頭 */
+  #render(active?: string): void {
+    const { text } = this.#dropdown;
+    const found = this.#refs.filter(({ name }) => includesWords(name, text));
+    const isCurrent = ({ kind, name }: GraphRef) =>
+      kind === "branch" && name === this.#branch;
+    const options: HTMLElement[] = [];
+    const groups = KINDS.flatMap(([kind, label]) => {
+      const refs = found.filter((ref) => ref.kind === kind);
+      if (refs.length === 0) return [];
+      const items = [
+        ...this.#current(refs.filter(isCurrent)),
+        ...this.#items(refTree(refs.filter((ref) => !isCurrent(ref)))),
+      ];
+      options.push(...items);
+      return [groupOf(label, items)];
+    });
+    const first = text
+      ? options.findIndex((option) => !option.hasAttribute("aria-expanded"))
+      : 0;
+    const kept = options.findIndex(({ dataset }) => dataset.key === active);
+    this.#dropdown.fill(
+      groups,
+      options,
+      options.length > 0 ? messages.refHint : messages.noRefs,
+      Math.max(0, kept >= 0 ? kept : first),
+    );
+  }
+}
