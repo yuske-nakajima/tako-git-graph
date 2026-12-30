@@ -8,7 +8,7 @@ import { messages } from "../language.js";
 import { createAsk, type Place } from "./ask.js";
 import { describeCommit } from "./describe.js";
 import { selectedLines } from "./diff.js";
-import { button, element, need, shortId } from "./dom.js";
+import { button, element, isComposing, need, shortId } from "./dom.js";
 import { Files } from "./files.js";
 import { reasonOf, request } from "./request.js";
 
@@ -43,7 +43,7 @@ export class Detail {
       this.#ask.element,
     );
     this.#panel.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") handlers.onClose();
+      if (event.key === "Escape" && !isComposing(event)) handlers.onClose();
     });
   }
 

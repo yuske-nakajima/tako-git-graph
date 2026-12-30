@@ -3,7 +3,9 @@ import { messages } from "../language.js";
 import { button, element, need } from "./dom.js";
 import type { Filter } from "./model.js";
 
-const OTHER = "";
+/** 場所は絶対パスなので、重ならない。 */
+const OTHER = "other";
+const NONE = "";
 const TYPING_MS = 250;
 
 export interface ToolbarHandlers {
@@ -41,6 +43,7 @@ export class Toolbar {
   readonly #path = searchInput(messages.searchPath);
   readonly #other = need<HTMLFormElement>("other");
   #current: string | null = null;
+  #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(handlers: ToolbarHandlers) {
     this.#repositories.addEventListener("change", () => {
@@ -53,10 +56,9 @@ export class Toolbar {
       this.#refs.value = "";
       if (value) handlers.onJump(value);
     });
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const filter = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => handlers.onFilter(this.filter), TYPING_MS);
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => handlers.onFilter(this.filter), TYPING_MS);
     };
     this.#text.addEventListener("input", filter);
     this.#path.addEventListener("input", filter);
@@ -93,7 +95,7 @@ export class Toolbar {
 
   #openOther(open: boolean): void {
     this.#other.hidden = !open;
-    this.#repositories.value = this.#current ?? OTHER;
+    this.#repositories.value = this.#current ?? NONE;
     if (open) this.#other.querySelector("input")?.focus();
     else this.#repositories.focus();
   }
@@ -102,16 +104,25 @@ export class Toolbar {
     return { text: this.#text.value.trim(), path: this.#path.value.trim() };
   }
 
-  /** 打っている途中の欄は書き換えない。 */
+  /** 欄を置き換える。打っている途中の文字は捨てる。 */
   set filter({ text, path }: Filter) {
+    clearTimeout(this.#timer);
     if (this.#text.value.trim() !== text) this.#text.value = text;
     if (this.#path.value.trim() !== path) this.#path.value = path;
   }
 
   setRepositories(list: RepositoryList, current: string | null): void {
     this.#current = current;
+    // 選ばれているものを選んでも、選んだことが届かない
+    const placeholder = optionOf(messages.repository, NONE);
+    placeholder.disabled = true;
+    const isListed = list.repositories.some(({ path }) => path === current);
     const names = list.repositories.map(({ name }) => name);
     this.#repositories.replaceChildren(
+      ...(current === null ? [placeholder] : []),
+      ...(current !== null && !isListed
+        ? [optionOf(current.split("/").at(-1) ?? current, current)]
+        : []),
       ...list.repositories.map(({ path, name }) => {
         // 同じ名前があるときは、場所で見分ける
         const same = names.filter((item) => item === name).length > 1;
@@ -119,7 +130,7 @@ export class Toolbar {
       }),
       optionOf(messages.otherRepository, OTHER),
     );
-    this.#repositories.value = current ?? OTHER;
+    this.#repositories.value = current ?? NONE;
     this.#repositories.title = current ?? messages.repository;
   }
 

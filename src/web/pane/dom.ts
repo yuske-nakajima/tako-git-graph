@@ -14,6 +14,10 @@ export function element<K extends keyof HTMLElementTagNameMap>(
   return created;
 }
 
+/** 日本語などの変換中か。Safari は、変換を終えたあとに確定のキーを届ける。 */
+export const isComposing = (event: KeyboardEvent) =>
+  event.isComposing || event.keyCode === 229;
+
 export function button(
   label: string,
   onClick: () => void,

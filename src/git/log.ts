@@ -9,6 +9,20 @@ import { GitError, gitText, runGit } from "./run.js";
 export const PAGE_SIZE = 2000;
 /** 1 つのリポジトリで覚えておく並びの数。 */
 const MAX_SNAPSHOTS = 8;
+/** 並びを覚えておくリポジトリの数。 */
+const MAX_REPOSITORIES = 64;
+
+/** 使った順に並べ、古いものから捨てる。 */
+function remember<T>(
+  map: Map<string, T>,
+  key: string,
+  value: T,
+  max: number,
+): void {
+  map.delete(key);
+  map.set(key, value);
+  for (const old of [...map.keys()].slice(0, -max)) map.delete(old);
+}
 
 async function readPage(
   directory: string,
@@ -38,7 +52,13 @@ async function readPage(
 
 /** 途中でブランチが動いても同じ並びの続きを読めるよう、始点を覚えておく。 */
 export class History {
-  readonly #snapshots = new Map<string, string[]>();
+  readonly #snapshots = new Map<string, Map<string, string[]>>();
+
+  #tips(directory: string, snapshot: string): string[] {
+    const tips = this.#snapshots.get(directory)?.get(snapshot);
+    if (!tips) throw new GitError("stale", "履歴を読み直してください");
+    return tips;
+  }
 
   async start(
     { path: directory, bare }: Repository,
@@ -54,10 +74,9 @@ export class History {
     const snapshot = createHash("sha256")
       .update([directory, ...tips].join("\0"))
       .digest("hex");
-    this.#snapshots.delete(snapshot);
-    this.#snapshots.set(snapshot, tips);
-    for (const old of [...this.#snapshots.keys()].slice(0, -MAX_SNAPSHOTS))
-      this.#snapshots.delete(old);
+    const known = this.#snapshots.get(directory) ?? new Map();
+    remember(known, snapshot, tips, MAX_SNAPSHOTS);
+    remember(this.#snapshots, directory, known, MAX_REPOSITORIES);
     const page = await readPage(directory, tips, 0, count);
     return {
       ...page,
@@ -75,8 +94,7 @@ export class History {
     skip: number,
     count = PAGE_SIZE,
   ): Promise<GraphPage> {
-    const tips = this.#snapshots.get(snapshot);
-    if (!tips) throw new GitError("stale", "履歴を読み直してください");
+    const tips = this.#tips(directory, snapshot);
     return readPage(directory, tips, skip, count);
   }
 
@@ -86,8 +104,7 @@ export class History {
     snapshot: string,
     id: string,
   ): Promise<number | null> {
-    const tips = this.#snapshots.get(snapshot);
-    if (!tips) throw new GitError("stale", "履歴を読み直してください");
+    const tips = this.#tips(directory, snapshot);
     if (tips.length === 0) return null;
     let line = 0;
     let found: number | null = null;

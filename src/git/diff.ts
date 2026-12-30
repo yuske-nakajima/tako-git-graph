@@ -1,7 +1,7 @@
 import { lstat, open, readlink } from "node:fs/promises";
 import path from "node:path";
 import type { ChangedFile, FileDiff } from "../messages.js";
-import { readChanges } from "./commit.js";
+import { isBoundary, readChanges } from "./commit.js";
 import { changedFiles, DIFF, emptyTree, headOrEmpty } from "./files.js";
 import { resolveCommit } from "./repository.js";
 import { runGit, withoutFilters } from "./run.js";
@@ -67,13 +67,15 @@ export async function readDiff(
     revisions = [await headOrEmpty(directory)];
   } else {
     const id = await resolveCommit(directory, to);
-    const base =
-      from === undefined
-        ? await resolveCommit(directory, `${id}^1`).catch(() =>
-            emptyTree(directory),
-          )
-        : await resolveCommit(directory, from);
-    revisions = [base, id];
+    const base = await resolveCommit(directory, from ?? `${id}^1`).catch(
+      (error) => {
+        if (from !== undefined) throw error;
+        return null;
+      },
+    );
+    if (base === null && (await isBoundary(directory, id)))
+      return { patch: "", truncated: false };
+    revisions = [base ?? (await emptyTree(directory)), id];
   }
   let paths: string[] = [];
   if (file !== undefined) {

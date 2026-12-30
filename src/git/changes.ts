@@ -40,5 +40,6 @@ export async function listChanges(directory: string): Promise<Change[]> {
 }
 
 export async function countChanges(directory: string): Promise<number> {
-  return (await listChanges(directory)).length;
+  const changes = await listChanges(directory);
+  return new Set(changes.map(({ path }) => path)).size;
 }

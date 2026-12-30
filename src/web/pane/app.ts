@@ -7,6 +7,7 @@ import { need } from "./dom.js";
 import { Graph, type Selection } from "./graph.js";
 import { type Location, writeLocation } from "./location.js";
 import { type Filter, Model } from "./model.js";
+import { Notice } from "./notice.js";
 import { reasonOf, request } from "./request.js";
 import { emptyText, statusText } from "./status.js";
 import { Toolbar } from "./toolbar.js";
@@ -19,7 +20,7 @@ export class App {
   readonly detail: Detail;
   readonly #toolbar: Toolbar;
   readonly #list = need("list");
-  readonly #notice = need("notice");
+  readonly notice = new Notice();
   readonly #empty = need("empty");
   repositories: RepositoryList = {
     current: null,
@@ -30,12 +31,15 @@ export class App {
   readonly #updates = new Updates({
     onUpdate: async () => {
       if (!(await this.model.refresh())) return;
+      this.notice.clear("failure");
       this.#show(true);
       if (this.graph.selection?.id === CHANGES_ID) this.#showDetail();
     },
     onError: (error) => this.fail(error),
-    onConnection: (isConnected) =>
-      this.notify(isConnected ? null : messages.disconnected),
+    onConnection: (isConnected) => {
+      if (isConnected) this.notice.clear("connection");
+      else this.notice.show("connection", messages.disconnected);
+    },
   });
 
   constructor() {
@@ -61,7 +65,7 @@ export class App {
           );
         }),
       onFilter: (filter) =>
-        void this.filter(filter).catch((error) => this.fail(error)),
+        void this.filter(filter, true, true).catch((error) => this.fail(error)),
       onJump: (id) => void this.go(id).catch((error) => this.fail(error)),
       onHead: () => {
         const head = this.model.info?.head.commit;
@@ -77,14 +81,9 @@ export class App {
     this.#showStatus();
   }
 
-  notify(text: string | null): void {
-    this.#notice.hidden = text === null;
-    this.#notice.textContent = text;
-  }
-
   fail(error: unknown): void {
     console.error(error);
-    this.notify(reasonOf(error));
+    this.notice.show("failure", reasonOf(error));
   }
 
   #showStatus(): void {
@@ -113,13 +112,25 @@ export class App {
     this.#toolbar.setRepositories(this.repositories, this.model.repository);
   }
 
+  /** 開こうとした回数。待っている間に、ほかの場所が選ばれたかを確かめる。 */
+  openings = 0;
+
   async open(place: string, replace = false): Promise<void> {
+    const opening = ++this.openings;
     const { path } = await request<{ path: string }>("/open", {
       repository: place,
     });
-    if (path === this.model.repository) return;
-    if (!(await this.model.open(path))) return;
-    this.notify(null);
+    if (opening !== this.openings) return;
+    if (path === this.model.repository) {
+      this.model.cancelOpen();
+      return;
+    }
+    if (!(await this.model.open(path))) {
+      if (opening === this.openings)
+        this.#toolbar.setRepositories(this.repositories, this.model.repository);
+      return;
+    }
+    this.notice.clear("failure");
     this.graph.selection = null;
     this.detail.hide();
     this.#toolbar.filter = this.model.filter;
@@ -134,24 +145,29 @@ export class App {
     this.#updates.request();
   }
 
-  async filter(filter: Filter, replace = true): Promise<void> {
+  /** @param isTyped 上の欄に打たれた条件か。続きを打っている途中の欄を書き換えない */
+  async filter(filter: Filter, replace = true, isTyped = false): Promise<void> {
     if (!(await this.model.search(filter))) return;
-    this.#toolbar.filter = filter;
+    if (!isTyped) this.#toolbar.filter = filter;
+    this.notice.clear("failure");
     this.#show(false);
     this.#locate(replace);
     // 絞り込みを外したら、選んでいたコミットのところへ戻る
-    const id = this.graph.selection?.id;
-    if (id) await this.graph.reveal(id, { center: true });
+    const { selection } = this.graph;
+    if (!selection) return;
+    if (!this.model.filtering) await this.load(selection.id);
+    if (selection === this.graph.selection)
+      await this.graph.reveal(selection.id, { center: true });
   }
 
   /** 範囲は、履歴の古いほうを始まりにする。 */
   #place(): Place | null {
     const { selection } = this.graph;
-    const { repository, rows } = this.model;
+    const { repository } = this.model;
     if (!selection || !repository) return null;
     const { id, from } = selection;
     if (from === null) return { repository, id, from };
-    return rows.indexOf(from) >= rows.indexOf(id)
+    return this.model.isOlder(from, id)
       ? { repository, id, from }
       : { repository, id: from, from: id };
   }
@@ -174,6 +190,11 @@ export class App {
     const anchor = selection?.from ?? selection?.id;
     const isRange =
       extend && anchor && ![id, anchor].includes(CHANGES_ID) && anchor !== id;
+    if (isRange) {
+      // 絞り込んだ一覧には、まだ読んでいない古いコミットも並ぶ
+      for (const end of [id, anchor]) await this.model.loadUntil(end);
+      if (selection !== this.graph.selection) return;
+    }
     this.select({ id, from: isRange ? anchor : null }, replace);
     await this.graph.reveal(id);
   }
@@ -191,11 +212,20 @@ export class App {
     return isFound;
   }
 
+  /** すべてを同じ一覧に並べる。途中で絞り込みが外れたら、先に読んだものも読み直す。 */
+  async loadAll(ids: readonly string[]): Promise<boolean> {
+    const isShown = () => ids.every((id) => this.model.rows.indexOf(id) >= 0);
+    for (let round = 0; round < 2 && !isShown(); round += 1)
+      for (const id of ids) if (!(await this.load(id))) return false;
+    return isShown();
+  }
+
   async go(id: string): Promise<boolean> {
     if (!(await this.load(id))) {
-      this.notify(messages.notFound);
+      this.notice.show("failure", messages.notFound);
       return false;
     }
+    this.notice.clear("failure");
     this.select({ id, from: null });
     await this.graph.reveal(id, { center: true });
     return true;

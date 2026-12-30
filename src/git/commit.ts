@@ -9,7 +9,11 @@ import { changedFiles, emptyTree, headOrEmpty, limitFiles } from "./files.js";
 import { resolveCommit } from "./repository.js";
 import { gitText, withoutFilters } from "./run.js";
 
-async function isBoundary(directory: string, id: string): Promise<boolean> {
+/** 浅い clone の端か。親はあるが、読めない。 */
+export async function isBoundary(
+  directory: string,
+  id: string,
+): Promise<boolean> {
   const raw = await gitText(directory, ["cat-file", "commit", id]);
   return /^parent /m.test(raw.split("\n\n")[0] ?? "");
 }
@@ -87,8 +91,10 @@ export async function readChanges(directory: string): Promise<FileList> {
     headOrEmpty(directory),
   ]);
   const tracked = await changedFiles(directory, [head], config);
+  // 追跡をやめて残したファイルは、削除と未追跡の両方に出る
+  const known = new Set(tracked.map(({ path: file }) => file));
   const untracked = changes
-    .filter(({ code }) => code === "??")
+    .filter(({ code, path: file }) => code === "??" && !known.has(file))
     .map(
       ({ path: file }): ChangedFile => ({
         path: file,

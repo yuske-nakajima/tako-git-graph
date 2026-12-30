@@ -45,14 +45,28 @@ export async function listWorktrees(
     "--porcelain",
     "-z",
   ]);
+  const [own, common] = await Promise.all(
+    ["--absolute-git-dir", "--git-common-dir"].map(async (option) =>
+      path.resolve(
+        directory,
+        line(await gitText(directory, ["rev-parse", option])),
+      ),
+    ),
+  );
   const found: RepositoryInfo[] = [];
   let main = true;
   for (const record of output.split("\0\0")) {
     const fields = record.split("\0");
-    const place = fields[0]?.startsWith("worktree ")
-      ? fields[0].slice(9)
-      : null;
+    let place = fields[0]?.startsWith("worktree ") ? fields[0].slice(9) : null;
     if (!place) continue;
+    // サブモジュールなどでは、本体の場所として git のディレクトリーが返る
+    if (main && place === common && !fields.includes("bare")) {
+      main = false;
+      if (own !== common) continue;
+      place = (await openRepository(directory)).path;
+      found.push({ path: place, name: path.basename(place), worktree: false });
+      continue;
+    }
     // 消えた worktree の記録も残っている
     if (!fields.some((field) => /^prunable\b/.test(field)))
       found.push({ path: place, name: path.basename(place), worktree: !main });

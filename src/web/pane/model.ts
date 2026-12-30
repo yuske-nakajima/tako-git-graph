@@ -29,6 +29,8 @@ export class Model {
   #all = new Rows();
   #loading: Promise<void> | null = null;
   #turn = 0;
+  /** 読み込み中の open の番。 */
+  #opening = 0;
 
   get filtering(): boolean {
     return this.filter.text !== "" || this.filter.path !== "";
@@ -66,17 +68,24 @@ export class Model {
   /** @returns 読んでいる間に別の表示へ移ったら false */
   async open(repository: string): Promise<boolean> {
     const turn = ++this.#turn;
+    this.#opening = turn;
     const start = await request<GraphStart>("/graph", {
       repository,
       count: PAGE,
     });
     if (turn !== this.#turn) return false;
+    this.#turn += 1;
     this.repository = repository;
     this.filter = { text: "", path: "" };
     this.truncated = false;
     this.#start(start);
     this.rows = this.#all;
     return true;
+  }
+
+  /** 読み込み中の open をやめる。 */
+  cancelOpen(): void {
+    if (this.#opening === this.#turn) this.#turn += 1;
   }
 
   /** リポジトリの今の状態に合わせる。履歴が同じなら、コミットは読み直さない。 */
@@ -162,19 +171,34 @@ export class Model {
     }
     const found = await this.#find(this.repository, filter);
     if (turn !== this.#turn) return false;
+    this.#turn += 1;
     this.filter = filter;
     this.#show(found);
     return true;
   }
 
+  async #position(id: string): Promise<number | null> {
+    const { position } = await request<{ position: number | null }>(
+      "/position",
+      { repository: this.repository, snapshot: this.info?.snapshot, id },
+    );
+    return position;
+  }
+
+  /** 絞り込んでいても、すべての履歴の中で a が b より古いか。読んでいないものは新しいとみなす。 */
+  isOlder(a: string, b: string): boolean {
+    return this.#all.indexOf(a) > this.#all.indexOf(b);
+  }
+
   /** コミットのあるところまで、すべての履歴を読む。 */
   async loadUntil(id: string): Promise<boolean> {
     if (this.#all.indexOf(id) >= 0) return true;
-    if (this.#done || !this.info) return false;
-    const { position } = await request<{ position: number | null }>(
-      "/position",
-      { repository: this.repository, snapshot: this.info.snapshot, id },
-    );
+    if (this.#done || !this.info || id === CHANGES_ID) return false;
+    const position = await this.#position(id).catch(async (error) => {
+      if (codeOf(error) !== "stale") throw error;
+      await this.refresh();
+      return this.#position(id);
+    });
     if (position === null) return false;
     // 先に始まっていた読み込みが終わってから、足りない分を読む
     await this.#loading;

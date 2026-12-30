@@ -361,6 +361,35 @@ describe("詳細と diff", () => {
       boundary: true,
       files: [],
     });
+    clone.write("a.txt", "a\n");
+    clone.git("add", ".");
+    clone.git("commit", "--quiet", "--amend", "-m", "root");
+    origin.write("b.txt", "b\n");
+    origin.git("add", ".");
+    origin.commit("three");
+    const other = new TestRepository();
+    other.git("clone", "--quiet", "--depth=1", `file://${origin.path}`, ".");
+    expect(await readDiff(other.path, { to: "HEAD" })).toEqual({
+      patch: "",
+      truncated: false,
+    });
+  });
+
+  it("追跡をやめたファイルは、削除として 1 度だけ示す", async () => {
+    const repository = TestRepository.create();
+    repository.write("a.txt", "a\n");
+    repository.git("add", ".");
+    repository.commit("root");
+    repository.git("rm", "--quiet", "--cached", "a.txt");
+    expect((await readChanges(repository.path)).files).toMatchObject([
+      { path: "a.txt", status: "deleted" },
+    ]);
+    const { patch } = await readDiff(repository.path, { path: "a.txt" });
+    expect(patch).toContain("-a\n");
+    const start = await new History().start(
+      await openRepository(repository.path),
+    );
+    expect(start.changes).toBe(1);
   });
 });
 
@@ -393,6 +422,23 @@ describe("リポジトリを見つける", () => {
     });
     const start = await new History().start({ path: bare.path, bare: true });
     expect(start.changes).toBe(0);
+  });
+
+  it("git のディレクトリーが離れていても、作業ツリーを挙げる", async () => {
+    const parent = temporaryDirectory();
+    const place = path.join(parent, "work");
+    mkdirSync(place);
+    const repository = new TestRepository(place);
+    repository.git("init", "--quiet", `--separate-git-dir=${parent}/data`);
+    repository.commit("root");
+    const mine = { path: place, name: "work", worktree: false };
+    expect(await listWorktrees(place)).toEqual([mine]);
+    const tree = path.join(parent, "tree");
+    repository.git("worktree", "add", "--quiet", "-b", "other", tree);
+    const other = { path: tree, name: "tree", worktree: true };
+    expect(await listWorktrees(place)).toEqual([mine, other]);
+    // 離れた場所の作業ツリーは、worktree の側からはわからない
+    expect(await listWorktrees(tree)).toEqual([other]);
   });
 
   it("リポジトリでない場所は断り、直下のリポジトリを挙げる", async () => {

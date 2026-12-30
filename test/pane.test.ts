@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHANGES_ID } from "../src/messages.js";
-import { askText } from "../src/web/pane/ask.js";
-import { Camera, MAX_SCALE, ROW } from "../src/web/pane/camera.js";
+import { askText, createAsk } from "../src/web/pane/ask.js";
+import { Camera, LANE, MAX_SCALE, ROW } from "../src/web/pane/camera.js";
 import { parsePatch, renderDiff, selectedLines } from "../src/web/pane/diff.js";
 import { readLocation, writeLocation } from "../src/web/pane/location.js";
 import { Model } from "../src/web/pane/model.js";
+import { Toolbar } from "../src/web/pane/toolbar.js";
+import { Updates } from "../src/web/pane/updates.js";
 
 const PATCH = `diff --git a/a.txt b/a.txt
 index 1..2 100644
@@ -98,6 +100,119 @@ describe("会話に送る文", () => {
   });
 });
 
+describe("質問の欄", () => {
+  const place = { repository: "/work", id: "b".repeat(40), from: null };
+  const lines = {
+    path: "a.txt",
+    side: "new" as const,
+    from: 1,
+    to: 1,
+    lines: ["+a"],
+  };
+
+  /** 会話に送った文を集める。 */
+  function create(getLines: () => typeof lines | null) {
+    const sent: string[] = [];
+    const ask = createAsk(
+      () => place,
+      getLines,
+      async (text) => {
+        sent.push(text);
+        return true;
+      },
+    );
+    document.body.append(ask.element);
+    const input = ask.element.querySelector("textarea") as HTMLTextAreaElement;
+    return { ask, input, sent };
+  }
+
+  it("書いている途中で欄を押し直しても、選んだ行を送る", async () => {
+    let chosen: typeof lines | null = lines;
+    const { ask, input, sent } = create(() => chosen);
+    input.dispatchEvent(new Event("pointerdown"));
+    input.focus();
+    chosen = null;
+    input.dispatchEvent(new Event("pointerdown"));
+    ask.element.querySelector("button")?.click();
+    await expect.poll(() => sent).toHaveLength(1);
+    expect(sent[0]).toContain("+a");
+  });
+
+  it("変換を確定する Enter では送らない", async () => {
+    const { input, sent } = create(() => null);
+    const press = (init: KeyboardEventInit) =>
+      input.dispatchEvent(new KeyboardEvent("keydown", init));
+    press({ key: "Enter", keyCode: 229 });
+    press({ key: "Enter", isComposing: true });
+    await Promise.resolve();
+    expect(sent).toEqual([]);
+    press({ key: "Enter" });
+    await expect.poll(() => sent).toHaveLength(1);
+  });
+});
+
+describe("上の欄", () => {
+  it("リポジトリがなくても、ほかの場所を選べる", () => {
+    document.body.innerHTML =
+      '<div id="toolbar"></div><form id="other" hidden></form>';
+    const toolbar = new Toolbar({
+      onRepository: () => {},
+      onFilter: () => {},
+      onJump: () => {},
+      onHead: () => {},
+      onZoom: () => {},
+    });
+    toolbar.setRepositories(
+      { current: null, directory: null, repositories: [] },
+      null,
+    );
+    const select = document.querySelector("select") as HTMLSelectElement;
+    const other = [...select.options].at(-1) as HTMLOptionElement;
+    expect(other.selected).toBe(false);
+    other.selected = true;
+    select.dispatchEvent(new Event("change"));
+    expect(document.getElementById("other")?.hidden).toBe(false);
+  });
+});
+
+describe("変化の受け取り", () => {
+  it("見えていない間は、接続を閉じる", () => {
+    const open = new Set<EventTarget>();
+    vi.stubGlobal(
+      "EventSource",
+      class extends EventTarget {
+        constructor() {
+          super();
+          open.add(this);
+        }
+        close() {
+          open.delete(this);
+        }
+      },
+    );
+    const updates = new Updates({
+      onUpdate: async () => {},
+      onError: () => {},
+      onConnection: () => {},
+    });
+    updates.watch("/work");
+    expect(open.size).toBe(1);
+    const show = (state: string) => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(
+        state as DocumentVisibilityState,
+      );
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    show("hidden");
+    expect(open.size).toBe(0);
+    updates.watch("/other");
+    expect(open.size).toBe(0);
+    show("visible");
+    expect(open.size).toBe(1);
+    vi.restoreAllMocks();
+  });
+});
+
 describe("URL に書く場所", () => {
   it("書いた場所を読み戻す", () => {
     const location = {
@@ -144,6 +259,15 @@ describe("カメラ", () => {
     camera.moveBy(0, 1e6);
     expect(camera.y).toBe(100 * ROW - 280);
     expect(camera.visible().last).toBe(99);
+  });
+
+  it("拡大しながら移っても、目的の列が見える", async () => {
+    const camera = create();
+    Object.assign(camera, { columns: 15, reducedMotion: true });
+    await camera.flyTo(50, 12, { center: true, scale: 1.5 });
+    const x = (13 * LANE - camera.x) * camera.scale;
+    expect(x).toBeGreaterThan(0);
+    expect(x).toBeLessThan(camera.gutter);
   });
 
   it("動きを減らす設定では、すぐに移る", async () => {
@@ -259,5 +383,61 @@ describe("読み込んだ履歴", () => {
     expect(model.rows.commits.map(({ id }) => id)).toEqual(["c1"]);
     await model.search({ text: "", path: "" });
     expect(model.rows.commits).toHaveLength(3);
+  });
+
+  it("切り替えや絞り込みの途中に届いた更新を、新しい表示に混ぜない", async () => {
+    let release = () => {};
+    let waiting: Promise<void> | null = null;
+    serve({
+      "/graph": async (query) => {
+        const [repository, count] = [
+          query.get("repository"),
+          query.get("count"),
+        ];
+        const isOld = repository === "/old";
+        if (isOld && waiting && count === "0") await waiting;
+        return {
+          ...info,
+          snapshot: waiting && isOld ? "s2" : repository,
+          changes: 0,
+          commits: isOld ? page(0, 2) : page(50, 2),
+          done: true,
+        };
+      },
+    });
+    const model = new Model();
+    await model.open("/old");
+    waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const opening = model.open("/new");
+    const refreshing = model.refresh();
+    expect(await opening).toBe(true);
+    release();
+    await refreshing;
+    expect(model.repository).toBe("/new");
+    expect(model.rows.commits.map(({ id }) => id)).toEqual(["c50", "c51"]);
+  });
+
+  it("サーバーが並びを忘れていたら、読み直してから探す", async () => {
+    let isStale = true;
+    const model = new Model();
+    vi.stubGlobal("fetch", async (address: string) => {
+      const url = new URL(address, "http://localhost");
+      const reply = (value: unknown, ok = true) => ({
+        ok,
+        json: async () => value,
+      });
+      if (url.pathname === "/graph") {
+        if (url.searchParams.get("count") === "0") isStale = false;
+        return reply({ ...info, commits: page(0, 2), done: false });
+      }
+      if (isStale) return reply({ code: "stale", message: "" }, false);
+      return url.pathname === "/position"
+        ? reply({ position: 5 })
+        : reply({ commits: page(2, 10), done: true });
+    });
+    await model.open("/work");
+    expect(await model.loadUntil("c5")).toBe(true);
   });
 });

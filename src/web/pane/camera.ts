@@ -74,12 +74,17 @@ export class Camera {
     };
   }
 
-  /** 動かせる範囲に収めた位置。 */
-  #inside(x: number, y: number, scale: number) {
-    const gutter = Math.min(
+  /** 拡大率 scale のときに見える、グラフの横の範囲。 */
+  #span(scale: number): number {
+    return Math.min(
       (this.columns + 1) * LANE,
       (this.width * MAX_GUTTER) / scale,
     );
+  }
+
+  /** 動かせる範囲に収めた位置。 */
+  #inside(x: number, y: number, scale: number) {
+    const gutter = this.#span(scale);
     return {
       x: clamp(x, 0, (this.columns + 1) * LANE - gutter),
       y: clamp(y, 0, this.rows * ROW - this.height / scale),
@@ -154,7 +159,7 @@ export class Camera {
     const y = center
       ? middle
       : clamp(this.y, (row + 1) * ROW + margin - height, row * ROW - margin);
-    const gutter = this.gutter / this.scale;
+    const gutter = this.#span(scale);
     const x = clamp(this.x, (column + 2) * LANE - gutter, column * LANE);
     return this.#inside(x, y, scale);
   }

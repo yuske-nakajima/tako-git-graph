@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { compareCommits, readChanges, readCommit } from "./git/commit.js";
 import { readDiff } from "./git/diff.js";
@@ -43,7 +44,11 @@ export function createApi({
 
   const open = async (directory: string): Promise<Repository> => {
     const known = opened.get(directory);
-    if (known) return known;
+    if (known) {
+      const info = await stat(known.path).catch(() => null);
+      if (info?.isDirectory()) return known;
+      opened.delete(directory);
+    }
     const repository = await openRepository(directory);
     opened.set(repository.path, repository);
     return repository;
@@ -60,7 +65,7 @@ export function createApi({
       for (const item of items)
         if (!found.has(item.path)) found.set(item.path, item);
     };
-    if (current) add(await listWorktrees(current.path));
+    if (current) add(await listWorktrees(current.path).catch(() => []));
     if (directory) add(await listChildren(directory));
     for (const place of await places.recent()) {
       if (found.has(place)) continue;

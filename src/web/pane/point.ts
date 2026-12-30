@@ -25,7 +25,6 @@ const orNull = <T>(value: Promise<T>): Promise<T | null> =>
 async function resolve(
   repository: string,
   target: Target,
-  app: App,
 ): Promise<Selection | null> {
   const { commit, from, branch, changes, path } = target;
   if (changes) return { id: CHANGES_ID, from: null };
@@ -44,11 +43,12 @@ async function resolve(
     return { id, from: start === id ? null : start };
   }
   if (branch) {
-    const refs = app.model.info?.refs ?? [];
-    const ref = ["branch", "remote", "tag"]
-      .map((kind) => refs.find((r) => r.kind === kind && r.name === branch))
-      .find(Boolean);
-    return ref ? { id: ref.commit, from: null } : null;
+    // 画面の一覧は、作ったばかりのブランチや直前のコミットに追いついていない
+    for (const kind of ["heads", "remotes", "tags"]) {
+      const id = await find(`refs/${kind}/${branch}`);
+      if (id) return { id, from: null };
+    }
+    return null;
   }
   const { id } = await request<{ id: string | null }>("/latest", {
     repository,
@@ -60,20 +60,22 @@ async function resolve(
 async function show(app: App, target: Target): Promise<boolean> {
   const { repository } = app.model;
   if (!repository) return false;
-  const selection = await resolve(repository, target, app);
+  const selection = await resolve(repository, target);
   if (!selection) return false;
-  const { id, from } = selection;
+  const ids = [selection.id, ...(selection.from ? [selection.from] : [])];
   // 画面が、直前のコミットや変更をまだ読んでいないことがある
-  if (!(await app.load(id)) || (from && !(await app.load(from)))) {
+  if (!(await app.loadAll(ids))) {
     if (await app.model.refresh()) app.reload();
-    if (!(await app.load(id)) || (from && !(await app.load(from))))
-      return false;
+    if (!(await app.loadAll(ids))) return false;
   }
   app.select(selection);
   return true;
 }
 
-async function point(app: App, request: TakoPointRequest): Promise<boolean> {
+export async function point(
+  app: App,
+  request: TakoPointRequest,
+): Promise<boolean> {
   const target = parseTarget(request.target);
   if (!target) return false;
   const shown = app.model.repository;
@@ -92,7 +94,7 @@ async function point(app: App, request: TakoPointRequest): Promise<boolean> {
     if (shown && shown !== app.model.repository) await app.open(shown);
     return false;
   }
-  app.notify(null);
+  app.notice.clear("failure");
   const file = target.path ? await app.detail.openFile(target.path) : null;
   if (target.path && !file) return false;
   const { selection, camera } = app.graph;
@@ -111,6 +113,8 @@ async function point(app: App, request: TakoPointRequest): Promise<boolean> {
             : camera.scale,
     })
     .then(() => {
+      // 移る間に、別のコミットが選ばれた
+      if (app.graph.selection !== selection) return;
       if (!isHighlight) {
         file?.scrollIntoView({ block: "start" });
         return;

@@ -75,7 +75,10 @@ button.primary {
 }
 
 #notice {
-  margin: 0;
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  justify-content: space-between;
   padding: var(--tako-space-sm);
   border-bottom: 1px solid var(--tako-color-border);
   color: var(--tako-color-danger);
@@ -144,7 +147,7 @@ main {
   font-size: var(--tako-font-size-sm);
 }
 
-:is(#other, #empty, #detail)[hidden] {
+:is(#other, #notice, #empty, #detail)[hidden] {
   display: none;
 }
 

@@ -36,10 +36,15 @@ export async function fingerprint({
 
 interface Watched {
   listeners: Set<() => void>;
+  /** つないでから、まだ 1 度も知らせていないもの。 */
+  fresh: Set<() => void>;
   stop: () => void;
 }
 
-/** 画面が見ている間だけ、リポジトリの変化を調べる。 */
+/**
+ * 画面が見ている間だけ、リポジトリの変化を調べる。
+ * 画面が履歴を読んでからつなぐまでの変化も届くよう、つないだあとに 1 度知らせる。
+ */
 export class Watcher {
   readonly #watched = new Map<string, Watched>();
 
@@ -51,8 +56,10 @@ export class Watcher {
     const watched = this.#watched.get(key) ?? this.#start(repository);
     this.#watched.set(key, watched);
     watched.listeners.add(listener);
+    watched.fresh.add(listener);
     return () => {
       watched.listeners.delete(listener);
+      watched.fresh.delete(listener);
       if (watched.listeners.size > 0) return;
       watched.stop();
       if (this.#watched.get(key) === watched) this.#watched.delete(key);
@@ -61,6 +68,7 @@ export class Watcher {
 
   #start(repository: Repository): Watched {
     const listeners = new Set<() => void>();
+    const fresh = new Set<() => void>();
     let last: string | null = null;
     let stopped = false;
     let timer: NodeJS.Timeout | undefined;
@@ -69,8 +77,10 @@ export class Watcher {
       // 途中のリポジトリを読んで失敗することがある。次の回で読み直す
       const value = await fingerprint(repository).catch(() => last);
       if (stopped) return;
-      if (last !== null && value !== last)
-        for (const listener of listeners) listener();
+      const isChanged = last !== null && value !== last;
+      const targets = [...(isChanged ? listeners : fresh)];
+      fresh.clear();
+      for (const listener of targets) listener();
       last = value;
       timer = setTimeout(
         check,
@@ -81,6 +91,7 @@ export class Watcher {
     void check();
     return {
       listeners,
+      fresh,
       stop: () => {
         stopped = true;
         clearTimeout(timer);

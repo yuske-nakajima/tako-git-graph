@@ -78,6 +78,22 @@ describe("ツール", () => {
     ).toMatchObject([{ name: "main" }]);
   });
 
+  it("読めない日時のコミットがあっても、ほかを返す", async () => {
+    const git = TestRepository.create();
+    const raw = `tree ${git.git("mktree")}\nauthor A <a@tako.example> 99999999999999 +0000\ncommitter A <a@tako.example> 99999999999999 +0000\n\nfar\n`;
+    git.write("raw", raw);
+    const id = git.git("hash-object", "-t", "commit", "-w", "raw");
+    git.git("update-ref", "refs/heads/main", id);
+    const { call } = await connect(git.path);
+    expect((await call("list_commits")).commits).toMatchObject([
+      { id, date: null },
+    ]);
+    expect(await call("get_commit", { commit: id })).toMatchObject({
+      date: null,
+      committedDate: null,
+    });
+  });
+
   it("誤りの理由を返す", async () => {
     const { call } = await connect(temporaryDirectory());
     expect(await call("list_commits")).toMatchObject({

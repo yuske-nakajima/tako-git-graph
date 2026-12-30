@@ -2,7 +2,7 @@ import { sendTakoMessage } from "@yuske-nakajima/tako-plugin-kit";
 import { CHANGES_ID } from "../../messages.js";
 import { messages } from "../language.js";
 import type { SelectedLines } from "./diff.js";
-import { button, element } from "./dom.js";
+import { button, element, isComposing } from "./dom.js";
 
 /** 会話に送る diff の行数。残りは Claude がツールで読める。 */
 const MAX_LINES = 80;
@@ -55,6 +55,7 @@ export function askText(
 export function createAsk(
   getPlace: () => Place | null,
   getLines: () => SelectedLines | null,
+  sendText = sendTakoMessage,
 ): { element: HTMLElement; reset: () => void } {
   const input = element("textarea");
   input.rows = 1;
@@ -65,14 +66,14 @@ export function createAsk(
   // 欄に移ると diff で選んだ文字が外れるので、移る前の行を覚えておく
   let lines: SelectedLines | null = null;
   const remember = () => {
-    lines = getLines();
+    if (document.activeElement !== input) lines = getLines();
   };
   input.addEventListener("pointerdown", remember);
   const send = async () => {
     const place = getPlace();
     if (!place || ask.disabled) return;
     ask.disabled = true;
-    const sent = await sendTakoMessage(
+    const sent = await sendText(
       askText(input.value, place, getLines() ?? lines),
     );
     ask.disabled = false;
@@ -86,7 +87,7 @@ export function createAsk(
   ask.addEventListener("pointerdown", (event) => event.preventDefault());
   ask.addEventListener("mousedown", (event) => event.preventDefault());
   input.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || isComposing(event)) return;
     event.preventDefault();
     void send();
   });

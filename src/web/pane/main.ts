@@ -26,13 +26,16 @@ const wait = (time: number) =>
 /** セッションの場所にあるリポジトリを開く。 */
 async function followSession(session: string | null): Promise<void> {
   app.session = session;
+  const { openings } = app;
   for (let count = 0; count <= RETRIES; count += 1) {
     await app.listRepositories();
     if (app.session !== session) return;
     if (app.repositories.directory || !session) break;
     await wait(RETRY_MS);
-    if (app.session !== session) return;
+    // 待つ間に、利用者が別のリポジトリを選んだ
+    if (app.session !== session || app.openings !== openings) return;
   }
+  if (app.openings !== openings) return;
   const { current, repositories } = app.repositories;
   const place = current ?? repositories[0]?.path;
   if (place) await app.open(place, true);
@@ -49,33 +52,53 @@ const located = new Promise<void>((resolve) => {
 let first: string | null = null;
 let started = false;
 
+let latest = 0;
+let restoring: Promise<void> = Promise.resolve();
+
+/** URL の場所を 1 つずつ順に開く。待つ間に次の場所が届いたら、そちらへ移る。 */
+function restore(text: string | null): Promise<void> {
+  const turn = ++latest;
+  const isLatest = () => turn === latest;
+  const next = restoring.then(() =>
+    isLatest() ? openLocation(text, isLatest) : undefined,
+  );
+  restoring = next.catch(() => {});
+  return next;
+}
+
 /** URL に書かれた場所を開く。リポジトリは、一覧にあるものだけを開く。 */
-async function restore(text: string | null): Promise<void> {
+async function openLocation(
+  text: string | null,
+  isLatest: () => boolean,
+): Promise<void> {
   const location = readLocation(text);
   app.isRestoring = true;
   try {
     const { repository, commit, from, ...filter } = location;
     if (repository) {
       if (!app.repositories.repositories.some((r) => r.path === repository)) {
-        app.notify(`${messages.unlisted} ${repository}`);
+        app.notice.show("place", `${messages.unlisted} ${repository}`);
         return;
       }
       await app.open(repository);
+      if (!isLatest()) return;
     }
     const { text: now, path } = app.model.filter;
     if (now !== filter.text || path !== filter.path) await app.filter(filter);
-    const isShown = async (id: string) =>
-      id === CHANGES_ID
-        ? app.model.rows.indexOf(id) >= 0
-        : app.model.rows.indexOf(id) >= 0 || (await app.load(id));
-    if (!commit) app.select(null);
-    else if (await isShown(commit)) {
-      app.select({
-        id: commit,
-        from: from && (await isShown(from)) ? from : null,
-      });
-      await app.graph.reveal(commit);
+    if (!isLatest()) return;
+    const isShown = async (ids: string[]) =>
+      ids.includes(CHANGES_ID)
+        ? app.model.rows.indexOf(CHANGES_ID) >= 0
+        : app.loadAll(ids);
+    if (!commit) {
+      app.select(null);
+      return;
     }
+    const range = from && (await isShown([commit, from])) ? from : null;
+    if (!range && !(await isShown([commit]))) return;
+    if (!isLatest()) return;
+    app.select({ id: commit, from: range });
+    await app.graph.reveal(commit);
   } finally {
     app.isRestoring = false;
   }

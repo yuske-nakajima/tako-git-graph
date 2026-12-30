@@ -182,6 +182,41 @@ describe("リポジトリの一覧", () => {
   });
 });
 
+describe("消えた場所", () => {
+  it("セッションの worktree を消しても、一覧を返す", async () => {
+    const { get, places } = await start();
+    const git = TestRepository.create();
+    git.commit("root");
+    const tree = path.join(temporaryDirectory(), "tree");
+    git.git("worktree", "add", "--quiet", "-b", "other", tree);
+    await places.setSession("session-1", tree);
+    await get("/open", { repository: git.path });
+    await expect.poll(() => places.recent()).toEqual([git.path]);
+    const ask = async () =>
+      (await get("/repositories", { session: "session-1" })).body;
+    expect((await ask()).current).toBe(tree);
+    git.git("worktree", "remove", tree);
+    expect(await ask()).toMatchObject({
+      current: null,
+      repositories: [{ path: git.path }],
+    });
+  });
+
+  it("ほかのリポジトリが変わり続けても、並びを忘れない", async () => {
+    const { get } = await start();
+    const [quiet, busy] = [TestRepository.create(), TestRepository.create()];
+    const id = quiet.commit("root");
+    const { snapshot } = (await get("/graph", { repository: quiet.path })).body;
+    for (let count = 0; count < 9; count += 1) {
+      busy.commit(`c${count}`);
+      await get("/graph", { repository: busy.path });
+    }
+    expect(
+      (await get("/position", { repository: quiet.path, snapshot, id })).body,
+    ).toEqual({ position: 0 });
+  });
+});
+
 describe("変化の知らせ", () => {
   it("コミット、ブランチ、作業中のファイルの変化を知らせる", async () => {
     const { origin } = await start();
@@ -204,7 +239,8 @@ describe("変化の知らせ", () => {
     const count = () => text.split("data:").length - 1;
     const settle = () => new Promise((resolve) => setTimeout(resolve, 900));
     await settle();
-    expect(count()).toBe(0);
+    // つなぐ前の変化を取りこぼさないよう、最初に 1 度知らせる
+    expect(count()).toBe(1);
     for (const change of [
       () => git.write("a.txt", "2\n"),
       () => git.write("a.txt", "3\n"),

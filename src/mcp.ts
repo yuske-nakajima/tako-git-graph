@@ -36,9 +36,15 @@ async function run(action: () => Promise<object>): Promise<CallToolResult> {
   }
 }
 
+/** 壊れたコミットは、表せない日時を持つことがある。 */
+function isoDate(time: number): string | null {
+  const date = new Date(time * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 const withDate = <T extends { time: number }>({ time, ...rest }: T) => ({
   ...rest,
-  date: new Date(time * 1000).toISOString(),
+  date: isoDate(time),
 });
 
 export function createMcpServer(directory = process.cwd()): McpServer {
@@ -113,7 +119,7 @@ export function createMcpServer(directory = process.cwd()): McpServer {
         );
         return {
           ...withDate(detail),
-          committedDate: new Date(committedAt * 1000).toISOString(),
+          committedDate: isoDate(committedAt),
         };
       }),
   );
