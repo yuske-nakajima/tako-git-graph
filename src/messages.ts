@@ -109,6 +109,21 @@ export interface RepositoryInfo {
   worktree: boolean;
 }
 
+/** セッションの場所、前に使ったもの、同じ階層にあるもの。 */
+export type ChoiceGroup = "session" | "recent" | "nearby";
+
+export interface RepositoryChoice extends RepositoryInfo {
+  group: ChoiceGroup;
+  /** 今のブランチ。ブランチから離れていれば null。 */
+  branch: string | null;
+}
+
+export interface OpenedRepository {
+  path: string;
+  /** GitHub の場所。origin が GitHub でなければ null。 */
+  web: string | null;
+}
+
 export interface RepositoryList {
   /** 開いているセッションのリポジトリ。わからなければ null。 */
   current: string | null;

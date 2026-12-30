@@ -1,4 +1,6 @@
+import type { RepositoryChoice } from "../../messages.js";
 import type { App } from "./app.js";
+import { request } from "./request.js";
 import { Toolbar } from "./toolbar.js";
 import { go } from "./travel.js";
 
@@ -7,6 +9,12 @@ export function createToolbar(app: App): Toolbar {
   const run = (action: Promise<unknown>) =>
     void action.catch((error) => app.fail(error));
   return new Toolbar({
+    loadChoices: () =>
+      request<RepositoryChoice[]>("/choices", {
+        session: app.session.id,
+        directory: app.session.directory,
+        repository: app.model.repository,
+      }),
     onRepository: (path) =>
       void app.open(path).catch((error) => {
         app.fail(error);

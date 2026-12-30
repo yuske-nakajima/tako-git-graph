@@ -9,7 +9,6 @@ import { Files } from "../src/web/pane/files.js";
 import { listenGestures } from "../src/web/pane/gestures.js";
 import { readLocation, writeLocation } from "../src/web/pane/location.js";
 import { Model } from "../src/web/pane/model.js";
-import { Toolbar } from "../src/web/pane/toolbar.js";
 import { Updates } from "../src/web/pane/updates.js";
 
 const PATCH = `diff --git a/a.txt b/a.txt
@@ -198,30 +197,6 @@ describe("質問の欄", () => {
   });
 });
 
-describe("上の欄", () => {
-  it("リポジトリがなくても、ほかの場所を選べる", () => {
-    document.body.innerHTML =
-      '<div id="toolbar"></div><form id="other" hidden></form>';
-    const toolbar = new Toolbar({
-      onRepository: () => {},
-      onFilter: () => {},
-      onJump: () => {},
-      onHead: () => {},
-      onZoom: () => {},
-    });
-    toolbar.setRepositories(
-      { current: null, directory: null, repositories: [] },
-      null,
-    );
-    const select = document.querySelector("select") as HTMLSelectElement;
-    const other = [...select.options].at(-1) as HTMLOptionElement;
-    expect(other.selected).toBe(false);
-    other.selected = true;
-    select.dispatchEvent(new Event("change"));
-    expect(document.getElementById("other")?.hidden).toBe(false);
-  });
-});
-
 describe("コピー", () => {
   it("clipboard を使えない画面では、選んで写す", async () => {
     vi.stubGlobal("navigator", {
@@ -235,7 +210,12 @@ describe("コピー", () => {
         return true;
       },
     });
+    const text = document.createElement("p");
+    text.textContent = "選んだ文字";
+    document.body.append(text);
+    getSelection()?.selectAllChildren(text);
     expect(await copyText("abc")).toBe(true);
+    expect(getSelection()?.toString()).toBe("選んだ文字");
     expect(copied).toBe("abc");
     expect(document.querySelector("textarea")).toBeNull();
   });

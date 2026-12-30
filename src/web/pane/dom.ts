@@ -53,6 +53,9 @@ export async function copyText(text: string): Promise<boolean> {
     // 埋め込まれた画面では、clipboard の許可がないことがある
   }
   const { activeElement } = document;
+  const selection = window.getSelection();
+  const chosen =
+    selection && !selection.isCollapsed ? selection.getRangeAt(0) : null;
   const input = element("textarea", { className: "copying" });
   input.value = text;
   document.body.append(input);
@@ -62,6 +65,10 @@ export async function copyText(text: string): Promise<boolean> {
   input.remove();
   if (activeElement instanceof HTMLElement)
     activeElement.focus({ preventScroll: true });
+  if (chosen) {
+    selection?.removeAllRanges();
+    selection?.addRange(chosen);
+  }
   return done;
 }
 

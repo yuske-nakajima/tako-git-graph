@@ -1,0 +1,104 @@
+.picker {
+  position: relative;
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.picker-button {
+  width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-button::after {
+  margin-left: var(--tako-space-xs);
+  color: var(--tako-color-text-muted);
+  content: "▾";
+}
+
+.picker-panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tako-space-xs);
+  width: min(460px, calc(100vw - 2 * var(--tako-space-sm)));
+  max-height: min(480px, calc(100vh - 80px));
+  padding: var(--tako-space-sm);
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+}
+
+.picker-panel[hidden] {
+  display: none;
+}
+
+.picker-panel > input {
+  flex: none;
+  padding: 0 var(--tako-space-sm);
+}
+
+.picker-panel > .hint {
+  margin: 0;
+}
+
+.picker-list {
+  min-height: 0;
+  overflow: auto;
+}
+
+.picker-heading {
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+.picker-list [role="option"] {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--tako-space-sm);
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  border-radius: var(--tako-radius-sm);
+  cursor: pointer;
+}
+
+.picker-list [role="option"]:hover {
+  background: var(--tako-color-surface);
+}
+
+.picker-list [aria-selected="true"] {
+  background: color-mix(in srgb, var(--tako-color-brand) 16%, transparent);
+}
+
+.picker-list [aria-current="true"] .picker-name::before {
+  content: "✓ ";
+}
+
+.picker-list span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.picker-branch {
+  max-width: 180px;
+  color: var(--tako-color-brand);
+  font-size: var(--tako-font-size-sm);
+}
+
+.picker-path {
+  grid-column: 1 / -1;
+  direction: rtl;
+  text-align: left;
+  color: var(--tako-color-text-muted);
+  font-family: var(--tako-font-mono);
+  font-size: var(--tako-font-size-sm);
+}
