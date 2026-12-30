@@ -35,7 +35,8 @@ export function readAsciiGraph(output: string): Map<string, Set<string>> {
     for (const [column, arrived] of lines) {
       // マージの行では、まっすぐ降りる線も、次の行の向きに合わせて \\ や / で描かれる
       const straight = "|*\\/".includes(drawing[column] || " ");
-      const right = drawing[column + 1] === "\\";
+      // git 2.56 は、親のないコミットを右へ寄せる行で、一緒に右へ動く線を `|` で描く
+      const right = "\\|".includes(drawing[column + 1] || " ");
       const left = drawing[column - 1] === "/";
       if (!straight && !right && !left)
         throw new Error(

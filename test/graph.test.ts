@@ -36,6 +36,25 @@ async function expectSameGraph(repository: TestRepository) {
   return { commits, graph, start };
 }
 
+describe("絵の読み取り", () => {
+  it("git 2.56 が、親のないコミットを右へ寄せて描いた線をたどる", () => {
+    const [child, side, root, end] = ["a", "b", "c", "d"].map((letter) =>
+      letter.repeat(40),
+    ) as [string, string, string, string];
+    const drawn = [
+      `* ${child}`,
+      `| * ${side}`,
+      " \\ | ",
+      `  * | ${root} root`,
+      " / /  ",
+      `| * ${end} root`,
+    ].join("\n");
+    // 寄せる前の列で線をたどる
+    expect(readAsciiGraph(drawn).get(child)).toEqual(new Set([root]));
+    expect(readAsciiGraph(drawn).get(side)).toEqual(new Set([end]));
+  });
+});
+
 describe("git log --graph との一致", () => {
   it("分岐とマージ", async () => {
     const repository = TestRepository.create();
