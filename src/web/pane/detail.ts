@@ -7,27 +7,32 @@ import { messages } from "../language.js";
 import { createAsk, type Place } from "./ask.js";
 import { parentSelect, readContent } from "./content.js";
 import { selectedLines } from "./diff.js";
-import {
-  button,
-  copyText,
-  element,
-  isComposing,
-  need,
-  shortId,
-} from "./dom.js";
+import { button, element, isComposing, need, shortId } from "./dom.js";
 import { Files } from "./files.js";
+import { copyAndTell } from "./menu.js";
 import { reasonOf, request } from "./request.js";
 
 export interface DetailHandlers {
   onClose: () => void;
   onJump: (id: string) => void;
+  /** コピーのメニューを、押したボタンの下に開く。 */
+  onCopyMenu: (button: HTMLElement) => void;
 }
 
 /** 選んだコミット、範囲、コミット前の変更の中身。 */
 export class Detail {
   readonly #panel = need("detail");
   readonly #title = element("strong");
-  readonly #copy = button(messages.copyHash, () => void this.#copyHash());
+  readonly #copy = button(messages.copyHash, () => {
+    if (this.#place) void copyAndTell(this.#place.id);
+  });
+  readonly #menu: HTMLButtonElement = button(
+    "▾",
+    () => this.handlers.onCopyMenu(this.#menu),
+    {
+      name: messages.copyMenu,
+    },
+  );
   readonly #body = element("div", { className: "body" });
   readonly #ask = createAsk(() => this.asked, selectedLines);
   #files: Files | null = null;
@@ -46,6 +51,7 @@ export class Detail {
         {},
         this.#title,
         this.#copy,
+        this.#menu,
         button("×", handlers.onClose, { name: messages.close }),
       ),
       this.#body,
@@ -56,14 +62,8 @@ export class Detail {
     });
   }
 
-  async #copyHash(): Promise<void> {
-    const id = this.#place?.id;
-    if (!id) return;
-    const done = await copyText(id);
-    this.#copy.textContent = done ? messages.copied : messages.copyFailed;
-    setTimeout(() => {
-      this.#copy.textContent = messages.copyHash;
-    }, 1500);
+  get files(): Files | null {
+    return this.#files;
   }
 
   /** 会話で聞く場所。比べる親を選び直したら、その親からの範囲にする。 */
@@ -91,6 +91,7 @@ export class Detail {
     const opened = same ? this.#files?.opened : undefined;
     this.#place = place;
     this.#panel.hidden = false;
+    this.#menu.hidden = place.id === CHANGES_ID;
     this.#copy.hidden = place.id === CHANGES_ID || place.from !== null;
     this.#title.textContent =
       place.id === CHANGES_ID

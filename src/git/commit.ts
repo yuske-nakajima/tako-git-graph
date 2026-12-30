@@ -12,6 +12,25 @@ export async function isBoundary(
   return /^parent /m.test(raw.split("\n\n")[0] ?? "");
 }
 
+/** メッセージだけを読む。変えたファイルは調べない。 */
+export async function readMessage(
+  directory: string,
+  revision: string,
+): Promise<string> {
+  const id = await resolveCommit(directory, revision);
+  const message = await gitText(directory, [
+    "log",
+    "-1",
+    "--no-color",
+    "--no-notes",
+    "--no-patch",
+    "--encoding=UTF-8",
+    "--format=tformat:%B",
+    id,
+  ]);
+  return message.trimEnd();
+}
+
 export async function readCommit(
   directory: string,
   revision: string,

@@ -1,0 +1,68 @@
+#menu {
+  position: fixed;
+  z-index: 3;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  padding: var(--tako-space-xs);
+  overflow: auto;
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
+}
+
+#menu [role="menuitem"] {
+  display: flex;
+  gap: var(--tako-space-lg);
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  border-radius: var(--tako-radius-sm);
+  outline: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#menu [role="menuitem"]:focus {
+  background: color-mix(in srgb, var(--tako-color-brand) 16%, transparent);
+}
+
+#menu .menu-value {
+  max-width: 280px;
+  overflow: hidden;
+  color: var(--tako-color-text-muted);
+  font-family: var(--tako-font-mono);
+  font-size: var(--tako-font-size-sm);
+  text-overflow: ellipsis;
+}
+
+#menu [role="separator"] {
+  margin: var(--tako-space-xs) 0;
+  border-top: 1px solid var(--tako-color-border);
+}
+
+#copied {
+  position: fixed;
+  bottom: 40px;
+  left: 50%;
+  z-index: 3;
+  padding: var(--tako-space-xs) var(--tako-space-md);
+  border-radius: var(--tako-radius-full);
+  background: var(--tako-color-text);
+  color: var(--tako-color-background);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+#copied:empty {
+  padding: 0;
+}
+
+#detail .copy-file {
+  align-self: center;
+  min-width: 24px;
+  min-height: 22px;
+  padding: 0 4px;
+  line-height: 1;
+}

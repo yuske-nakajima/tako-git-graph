@@ -1,20 +1,19 @@
 import { stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
-import path from "node:path";
-import { compareCommits, readCommit } from "./git/commit.js";
+import { compareCommits, readCommit, readMessage } from "./git/commit.js";
 import { readDiff } from "./git/diff.js";
 import { type History, latestCommit, PAGE_SIZE } from "./git/log.js";
+import { readWeb } from "./git/remote.js";
 import {
-  listChildren,
-  listWorktrees,
   openRepository,
   type Repository,
   resolveCommit,
 } from "./git/repository.js";
 import { MAX_FOUND, searchCommits } from "./git/search.js";
 import { readChanges } from "./git/working.js";
-import type { RepositoryInfo, RepositoryList } from "./messages.js";
+import type { OpenedRepository } from "./messages.js";
 import type { Places } from "./places.js";
+import { Repositories } from "./repositories.js";
 import type { Watcher } from "./watch.js";
 
 /** 開き直すときに 1 度に読む、コミットの数の上限。 */
@@ -44,12 +43,6 @@ export interface ApiParts {
   watcher: Watcher;
 }
 
-const isDirectory = (place: string) =>
-  stat(place).then(
-    (found) => found.isDirectory(),
-    () => false,
-  );
-
 /** 画面が読む経路。返す値がなければ、返事はこの中で書いている。 */
 export function createApi({
   history,
@@ -70,35 +63,7 @@ export function createApi({
     return repository;
   };
 
-  /** 切り替えられるリポジトリ。セッションの場所にあるものを先に並べる。 */
-  const listRepositories = async (
-    session: string | null,
-    place: string | null,
-  ): Promise<RepositoryList> => {
-    const known = session ? await places.session(session) : null;
-    // 相対パスと消えた worktree では、覚えている場所を使う
-    const given = place && path.isAbsolute(place) && (await isDirectory(place));
-    const directory = given ? place : known;
-    const current = directory ? await open(directory).catch(() => null) : null;
-    const found = new Map<string, RepositoryInfo>();
-    const add = (items: RepositoryInfo[]) => {
-      for (const item of items)
-        if (!found.has(item.path)) found.set(item.path, item);
-    };
-    if (current) add(await listWorktrees(current.path).catch(() => []));
-    if (directory) add(await listChildren(directory));
-    for (const place of await places.recent()) {
-      if (found.has(place)) continue;
-      // 消したリポジトリは、一覧に出さない
-      const items = await listWorktrees(place).catch(() => []);
-      add(items.filter((item) => item.path === place));
-    }
-    return {
-      current: current?.path ?? null,
-      directory,
-      repositories: [...found.values()],
-    };
-  };
+  const repositories = new Repositories(places, open);
 
   const sendChanges = (response: ServerResponse, repository: Repository) => {
     // 開いている間に切れた接続には、close がもう届かない
@@ -124,13 +89,22 @@ export function createApi({
       throw new RequestError(400, "invalid", `${name} を読めません`);
     };
     if (url.pathname === "/repositories")
-      return listRepositories(query("session"), query("directory"));
+      return repositories.list(query("session"), query("directory"));
+    if (url.pathname === "/choices")
+      return repositories.choices(
+        query("session"),
+        query("directory"),
+        query("repository"),
+      );
     const repository = await open(need("repository"));
     const directory = repository.path;
     switch (url.pathname) {
       case "/open":
         void places.addRecent(directory).catch(console.error);
-        return { path: directory };
+        return {
+          path: directory,
+          web: await readWeb(directory).catch(() => null),
+        } satisfies OpenedRepository;
       case "/graph":
         return history.start(repository, count("count", MAX_COUNT, PAGE_SIZE));
       case "/commits":
@@ -161,6 +135,8 @@ export function createApi({
         return { id: await latestCommit(directory, need("path")) };
       case "/commit":
         return readCommit(directory, need("id"));
+      case "/message":
+        return { message: await readMessage(directory, need("id")) };
       case "/comparison":
         return compareCommits(directory, need("from"), need("to"));
       case "/changes":

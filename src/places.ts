@@ -31,6 +31,13 @@ async function readJson(file: string): Promise<unknown> {
     .catch(() => null);
 }
 
+/** セッションのファイルに書いた場所。 */
+async function readDirectory(file: string): Promise<string | null> {
+  const value = await readJson(file);
+  const directory = (value as { directory?: unknown } | null)?.directory;
+  return typeof directory === "string" ? directory : null;
+}
+
 /**
  * セッションの場所と、最近開いたリポジトリを覚える。
  * サーバーと、セッションごとの MCP が同時に書くので、セッションごとにファイルを分ける。
@@ -56,14 +63,11 @@ export class Places {
 
   async session(id: string): Promise<string | null> {
     if (!isSessionId(id)) return null;
-    const value = await readJson(path.join(this.#sessions, `${id}.json`));
-    const directory = (value as { directory?: unknown } | null)?.directory;
-    return typeof directory === "string" ? directory : null;
+    return readDirectory(path.join(this.#sessions, `${id}.json`));
   }
 
-  async #prune(): Promise<void> {
-    const names = await readdir(this.#sessions);
-    if (names.length <= MAX_SESSIONS) return;
+  /** セッションごとのファイル。新しいものを先に並べる。 */
+  async #sessionFiles(names: string[]): Promise<string[]> {
     const files = await Promise.all(
       names.map(async (name) => {
         const file = path.join(this.#sessions, name);
@@ -72,8 +76,25 @@ export class Places {
       }),
     );
     files.sort((a, b) => b.time - a.time);
+    return files.map(({ file }) => file);
+  }
+
+  /** 覚えているすべてのセッションの場所。新しいものを先に並べる。 */
+  async sessionDirectories(): Promise<string[]> {
+    const names = await readdir(this.#sessions).catch(() => []);
+    const files = await this.#sessionFiles(
+      names.filter((name) => name.endsWith(".json")),
+    );
+    const directories = await Promise.all(files.map(readDirectory));
+    return directories.filter((directory) => directory !== null);
+  }
+
+  async #prune(): Promise<void> {
+    const names = await readdir(this.#sessions);
+    if (names.length <= MAX_SESSIONS) return;
+    const files = await this.#sessionFiles(names);
     // ほかのプロセスが先に消していてもよい
-    for (const { file } of files.slice(MAX_SESSIONS))
+    for (const file of files.slice(MAX_SESSIONS))
       await unlink(file).catch(() => {});
   }
 

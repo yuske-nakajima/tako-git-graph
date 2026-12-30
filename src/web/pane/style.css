@@ -48,8 +48,7 @@ button.primary {
   font-size: var(--tako-font-size-sm);
 }
 
-#toolbar,
-#other {
+#toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--tako-space-xs);
@@ -57,8 +56,7 @@ button.primary {
   border-bottom: 1px solid var(--tako-color-border);
 }
 
-#toolbar > :is(select, input),
-#other input {
+#toolbar > :is(select, input) {
   flex: 1 1 120px;
   min-width: 0;
   padding: 0 var(--tako-space-sm);
@@ -147,7 +145,7 @@ main {
   font-size: var(--tako-font-size-sm);
 }
 
-:is(#other, #notice, #empty, #detail)[hidden] {
+:is(#notice, #empty, #detail)[hidden] {
   display: none;
 }
 

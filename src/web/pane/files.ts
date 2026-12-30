@@ -1,7 +1,8 @@
 import type { ChangedFile, FileDiff, FileList } from "../../messages.js";
 import { messages } from "../language.js";
+import type { Sides } from "./copies.js";
 import { renderDiff } from "./diff.js";
-import { element } from "./dom.js";
+import { button, element } from "./dom.js";
 import { reasonOf, request } from "./request.js";
 
 const LETTERS: Record<ChangedFile["status"], string> = {
@@ -18,16 +19,19 @@ const LETTERS: Record<ChangedFile["status"], string> = {
 /** 変えたファイルの一覧。押すと、その下に diff を開く。 */
 export class Files {
   readonly #rows = new Map<string, HTMLDetailsElement>();
+  readonly #files = new Map<HTMLElement, ChangedFile>();
   readonly element: HTMLElement;
   readonly #list: string;
   readonly #missing: boolean;
   /** 読んだ diff。中身が変わったかを比べるために使う。 */
   readonly #diffs = new Map<string, string>();
 
+  /** @param parent query に始まりがないときに、比べている親 */
   constructor(
     list: FileList,
     private readonly query: Record<string, string>,
     opened: ReadonlySet<string>,
+    private readonly parent: string | null = null,
   ) {
     const { files, total, missing } = list;
     this.#list = JSON.stringify(list);
@@ -79,13 +83,29 @@ export class Files {
           file.from ? `${file.from} → ${file.path}` : file.path,
         ),
         counts,
+        // 押したことは、詳細の欄でまとめて受ける
+        button("⧉", () => {}, {
+          className: "copy-file",
+          name: messages.copyMenu,
+        }),
       ),
     );
     row.addEventListener("toggle", () => {
       if (row.open) void this.open(file.path);
     });
     this.#rows.set(file.path, row);
+    this.#files.set(row, file);
     return row;
+  }
+
+  get sides(): Sides {
+    return { old: this.query.from ?? this.parent, new: this.query.to ?? null };
+  }
+
+  /** 要素を含むファイル。 */
+  fileOf(target: Element): ChangedFile | null {
+    const row = target.closest<HTMLElement>("details");
+    return (row && this.#files.get(row)) ?? null;
   }
 
   readonly #loads = new Map<string, Promise<void>>();

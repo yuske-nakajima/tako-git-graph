@@ -99,7 +99,7 @@ function manyCommits(count: number): { git: TestRepository; ids: string[] } {
 }
 
 const input = (index: number) =>
-  document.querySelectorAll<HTMLInputElement>("#toolbar input")[
+  document.querySelectorAll<HTMLInputElement>("#toolbar > input")[
     index
   ] as HTMLInputElement;
 const title = () => document.querySelector("#detail strong")?.textContent;
@@ -618,5 +618,108 @@ describe("指し示し", () => {
     } as Parameters<typeof point>[1]);
     expect(isShown).toBe(true);
     expect(title()).toBe(id.slice(0, 8));
+  });
+});
+
+describe("コピーと選び直し", () => {
+  const items = () =>
+    [...document.querySelectorAll<HTMLElement>("#menu [role=menuitem]")].map(
+      ({ title }) => title,
+    );
+  const rightClick = (target: Element | null | undefined) => {
+    const event = new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 10,
+      clientY: 10,
+    });
+    target?.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const row = (id: string) => document.getElementById(`row-${id}`);
+
+  it("コミット、範囲、diff の行で、それぞれの内容を挙げる", async () => {
+    const app = await createApp();
+    const git = TestRepository.create();
+    git.write("a.txt", "one\ntwo\n");
+    git.git("add", ".");
+    const first = git.commit("first");
+    git.write("a.txt", "one\nTWO\n");
+    git.git("add", ".");
+    const second = git.commit("second");
+    git.git("remote", "add", "origin", "git@github.com:alice/demo.git");
+    await app.open(git.path);
+    const web = "https://github.com/alice/demo";
+
+    expect(rightClick(row(second)?.querySelector(".subject"))).toBe(true);
+    await vi.waitFor(() =>
+      expect(items()).toEqual([
+        second,
+        second.slice(0, 8),
+        "second",
+        "main",
+        `${web}/commit/${second}`,
+      ]),
+    );
+
+    await pick(app, first, false);
+    await pick(app, second, true);
+    rightClick(row(first));
+    await vi.waitFor(() => expect(items()[1]).toBe(`${first}..${second}`));
+
+    await pick(app, second, false);
+    await vi.waitFor(async () =>
+      expect(await app.detail.openFile("a.txt")).not.toBeNull(),
+    );
+    rightClick(document.querySelector('.line[data-kind="removed"]'));
+    expect(items()).toEqual([
+      `${first.slice(0, 8)}:a.txt:2`,
+      `${web}/blob/${first}/a.txt#L2`,
+      "two",
+      "a.txt",
+      `${second.slice(0, 8)}:a.txt`,
+      `${web}/blob/${second}/a.txt`,
+    ]);
+    document.querySelector<HTMLElement>(".copy-file")?.click();
+    expect(items()[0]).toBe("a.txt");
+  });
+
+  it("コミット前の変更の行は、消した行だけにリビジョンを付ける", async () => {
+    const app = await createApp();
+    const git = TestRepository.create();
+    git.write("a.txt", "one\n");
+    git.git("add", ".");
+    const id = git.commit("first");
+    git.write("a.txt", "ONE\n");
+    await app.open(git.path);
+    expect(rightClick(row(CHANGES_ID))).toBe(false);
+    await pick(app, CHANGES_ID, false);
+    await vi.waitFor(async () =>
+      expect(await app.detail.openFile("a.txt")).not.toBeNull(),
+    );
+    rightClick(document.querySelector('.line[data-kind="added"]'));
+    expect(items()).toEqual(["a.txt:1", "ONE", "a.txt"]);
+    rightClick(document.querySelector('.line[data-kind="removed"]'));
+    expect(items()[0]).toBe(`${id.slice(0, 8)}:a.txt:1`);
+  });
+
+  it("一覧から選ぶと、そのリポジトリを開く", async () => {
+    const app = await createApp();
+    const [mine, next] = [TestRepository.create(), TestRepository.create()];
+    mine.commit("mine");
+    next.commit("next");
+    await app.open(next.path);
+    await app.open(mine.path);
+    document.querySelector<HTMLElement>(".picker-button")?.click();
+    const option = () =>
+      [...document.querySelectorAll<HTMLElement>(".picker [role=option]")].find(
+        ({ title: place }) => place === next.path,
+      );
+    await vi.waitFor(() => expect(option()).toBeDefined());
+    option()?.click();
+    await vi.waitFor(() => expect(app.model.repository).toBe(next.path));
+    expect(document.querySelector<HTMLElement>(".picker-button")?.title).toBe(
+      next.path,
+    );
   });
 });

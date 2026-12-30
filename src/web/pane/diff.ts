@@ -107,3 +107,22 @@ export function selectedLines(
     lines: chosen.map(({ text }) => text),
   };
 }
+
+/** diff の 1 行の場所。行番号のない行では null。 */
+export function lineAt(row: Element): SelectedLines | null {
+  const line = parsed.get(row);
+  const path = row.closest<HTMLElement>(".diff")?.dataset.path;
+  const side = line?.new ? "new" : "old";
+  const at = line?.[side];
+  if (!line || !path || !at) return null;
+  return { path, side, from: at, to: at, lines: [line.text] };
+}
+
+/** ファイルの中身としての文字。反対の側の行、見出し、行の頭の印を除く。 */
+export function contentOf({ side, lines }: SelectedLines): string {
+  const marks = side === "new" ? " +" : " -";
+  return lines
+    .filter((text) => text === "" || marks.includes(text.charAt(0)))
+    .map((text) => text.slice(1))
+    .join("\n");
+}

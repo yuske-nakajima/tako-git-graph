@@ -44,7 +44,12 @@ export async function readContent(
       onJump,
       commit.parents.length > 1 ? parentChoice(commit) : null,
     ),
-    new Files(commit, { repository, to: id }, opened),
+    new Files(
+      commit,
+      { repository, to: id },
+      opened,
+      commit.parents[0] ?? null,
+    ),
   ];
 }
 

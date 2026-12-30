@@ -1,7 +1,12 @@
 import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
-import { CHANGES_ID, type RepositoryList } from "../../messages.js";
+import {
+  CHANGES_ID,
+  type OpenedRepository,
+  type RepositoryList,
+} from "../../messages.js";
 import { messages } from "../language.js";
 import { createToolbar } from "./controls.js";
+import { listenCopies, showDetailCopies } from "./copy.js";
 import { Detail } from "./detail.js";
 import { need } from "./dom.js";
 import type { Session } from "./follow.js";
@@ -23,6 +28,8 @@ export class App {
   readonly graph: Graph;
   readonly detail: Detail;
   readonly #toolbar: Toolbar;
+  /** 開いているリポジトリの GitHub の場所。 */
+  web: string | null = null;
   readonly #list = need("list");
   readonly notice = new Notice();
   readonly #empty = need("empty");
@@ -58,7 +65,9 @@ export class App {
         this.#list.focus();
       },
       onJump: (id) => void go(this, id).catch((error) => this.fail(error)),
+      onCopyMenu: (button) => showDetailCopies(this, button),
     });
+    listenCopies(this);
     this.#toolbar = createToolbar(this);
     this.#list.setAttribute("aria-label", messages.history);
     this.#list.setAttribute("aria-description", messages.historyHint);
@@ -148,13 +157,14 @@ export class App {
 
   async #open(place: string, following: boolean): Promise<void> {
     const opening = ++this.openings;
-    const { path } = await request<{ path: string }>(
+    const { path, web } = await request<OpenedRepository>(
       "/open",
       { repository: place },
       { method: "POST" },
     );
     if (opening !== this.openings) return;
     if (path === this.model.repository) {
+      this.web = web;
       this.model.cancelOpen();
       return;
     }
@@ -162,6 +172,7 @@ export class App {
       if (opening === this.openings) this.showRepositories();
       return;
     }
+    this.web = web;
     this.notice.clear("failure");
     this.graph.selection = null;
     this.detail.hide();
