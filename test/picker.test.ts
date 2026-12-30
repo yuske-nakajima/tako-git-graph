@@ -105,6 +105,26 @@ describe("リポジトリの選択", () => {
     expect(onPick).toHaveBeenCalledWith("/w/other");
   });
 
+  it("読んでいる間と、読めなかったあとは、打っても候補がないとは言わない", async () => {
+    let fail = (_: Error) => {};
+    const { button, type, panel } = start(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const status = () => panel.querySelector(".hint")?.textContent;
+    button.click();
+    const loading = status();
+    type("api");
+    expect(status()).toBe(loading);
+    fail(new Error("down"));
+    await vi.waitFor(() => expect(status()).not.toBe(loading));
+    const reason = status();
+    type("ap");
+    expect(status()).toBe(reason);
+  });
+
   it("変換を確定する Enter では開かない", async () => {
     const { button, options, input, onPick } = start();
     button.click();

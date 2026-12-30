@@ -78,8 +78,10 @@ describe("選ぶ候補", () => {
       "side",
       tree,
     );
-    const found = await repositories.choices(null, null, tree);
+    const found = await repositories.choices(null, tree, null);
     expect(found.map(({ path: place }) => place)).toContain(source.path);
+    // 作業ツリーのない proj と、本体の proj/.git を、2 つに数えない
+    expect(found.filter(({ name }) => name === "proj")).toHaveLength(1);
   });
 
   it("ホームの直下は見て回らない", async () => {

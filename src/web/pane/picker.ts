@@ -26,6 +26,8 @@ export class Picker {
   readonly #status = element("p", { className: "hint" });
   readonly #panel: HTMLElement;
   #choices: RepositoryChoice[] = [];
+  /** 読んでいる途中か、読めなかった理由。読み終えたら null。 */
+  #state: string | null = null;
   #current: string | null = null;
   #options: HTMLElement[] = [];
   #active = 0;
@@ -129,16 +131,19 @@ export class Picker {
     const turn = this.#turn;
     this.#choices = [];
     this.#input.value = "";
+    this.#state = messages.loading;
     this.#render();
-    this.#status.textContent = messages.loading;
     this.#input.focus();
     try {
       const choices = await this.handlers.load();
       if (turn !== this.#turn) return;
       this.#choices = choices;
+      this.#state = null;
       this.#render();
     } catch (error) {
-      if (turn === this.#turn) this.#status.textContent = reasonOf(error);
+      if (turn !== this.#turn) return;
+      this.#state = reasonOf(error);
+      this.#render();
     }
   }
 
@@ -182,7 +187,8 @@ export class Picker {
     });
     this.#list.replaceChildren(...typed, ...groups);
     this.#status.textContent =
-      this.#options.length > 0 ? messages.pickerHint : messages.noChoices;
+      this.#state ??
+      (this.#options.length > 0 ? messages.pickerHint : messages.noChoices);
     this.#activate(0);
   }
 

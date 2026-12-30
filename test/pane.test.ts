@@ -210,7 +210,12 @@ describe("コピー", () => {
         return true;
       },
     });
+    const text = document.createElement("p");
+    text.textContent = "選んだ文字";
+    document.body.append(text);
+    getSelection()?.selectAllChildren(text);
     expect(await copyText("abc")).toBe(true);
+    expect(getSelection()?.toString()).toBe("選んだ文字");
     expect(copied).toBe("abc");
     expect(document.querySelector("textarea")).toBeNull();
   });

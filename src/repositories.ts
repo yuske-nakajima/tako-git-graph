@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { findRoot, isWorktree, readBranch } from "./git/places.js";
+import { findRoot, isWorktree, openedPlace, readBranch } from "./git/places.js";
 import {
   listChildren,
   listWorktrees,
@@ -19,6 +19,15 @@ const isDirectory = (place: string) =>
   stat(place).then(
     (found) => found.isDirectory(),
     () => false,
+  );
+
+/** 直下にあるリポジトリを、開いたときの場所で挙げる。 */
+const childrenOf = async (directory: string) =>
+  Promise.all(
+    (await listChildren(directory)).map(async (item) => ({
+      ...item,
+      path: await openedPlace(item.path),
+    })),
   );
 
 /** 先に見つけたものを残して、場所ごとに 1 つにまとめる。 */
@@ -56,7 +65,7 @@ export class Repositories {
       : null;
     const found = new Found();
     if (current) found.add(await listWorktrees(current.path).catch(() => []));
-    if (directory) found.add(await listChildren(directory));
+    if (directory) found.add(await childrenOf(directory));
     return { current: current?.path ?? null, directory, found };
   }
 
@@ -87,7 +96,7 @@ export class Repositories {
       [...new Set(roots)]
         .filter((root) => root !== null)
         .map(async (root) => ({
-          path: root,
+          path: await openedPlace(root),
           name: path.basename(root),
           worktree: await isWorktree(root),
         })),
@@ -104,7 +113,7 @@ export class Repositories {
     const parent = path.dirname(place);
     // ホームの直下を見ると、macOS が書類などへのアクセスの許可を求める
     if (parent === os.homedir() || parent === path.dirname(parent)) return [];
-    const items = await listChildren(parent);
+    const items = await childrenOf(parent);
     return items.sort((a, b) => a.name.localeCompare(b.name));
   }
 
