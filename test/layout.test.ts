@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GraphLayout } from "../src/layout.js";
+import { columnsAround, GraphLayout } from "../src/layout.js";
 import { readLayout } from "./read-layout.js";
 
 function layout(...commits: [string, ...string[]][]): GraphLayout {
@@ -49,5 +49,19 @@ describe("グラフの並び", () => {
     expect(parts.rows).toEqual(whole.rows);
     for (const { id, parents } of commits)
       expect(readLayout(whole.rows).get(id)).toEqual(new Set(parents));
+  });
+
+  it("線が占める幅を、前後の行も含めて数える", () => {
+    const { rows } = layout(
+      ["m", "a", "b"],
+      ["b", "r"],
+      ["a", "r"],
+      ["r", "q"],
+      ["q"],
+    );
+    expect(rows.map((_, row) => columnsAround(rows, row, 0))).toEqual([
+      2, 2, 2, 1, 1,
+    ]);
+    expect(columnsAround(rows, 3, 1)).toBe(2);
   });
 });

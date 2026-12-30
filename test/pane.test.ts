@@ -122,7 +122,8 @@ describe("URL に書く場所", () => {
 describe("カメラ", () => {
   const create = () => {
     const camera = new Camera(() => {});
-    Object.assign(camera, { width: 400, height: 280, rows: 100, columns: 2 });
+    Object.assign(camera, { rows: 100, columns: 2 });
+    camera.resize(400, 280);
     return camera;
   };
 
@@ -153,6 +154,33 @@ describe("カメラ", () => {
     const { y } = camera;
     await camera.flyTo(51, 0);
     expect(camera.y).toBe(y);
+  });
+});
+
+describe("動いている途中のカメラ", () => {
+  it("画面の大きさが変わっても、目的の行に着く", async () => {
+    const camera = new Camera(() => {});
+    camera.resize(400, 600);
+    Object.assign(camera, { rows: 1000, columns: 2 });
+    const flight = camera.flyTo(500, 0, { center: true, scale: 1.5 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    camera.resize(400, 300);
+    await flight;
+    expect(camera.scale).toBe(1.5);
+    expect(camera.top(500.5)).toBeCloseTo(150);
+  });
+
+  it("操作されたら、そこで止まる", async () => {
+    const camera = new Camera(() => {});
+    camera.resize(400, 300);
+    Object.assign(camera, { rows: 1000, columns: 2 });
+    const flight = camera.flyTo(900, 0);
+    camera.moveBy(0, 10);
+    await flight;
+    const { y } = camera;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(camera.y).toBe(y);
+    expect(y).toBeLessThan(1000);
   });
 });
 

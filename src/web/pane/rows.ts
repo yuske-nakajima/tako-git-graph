@@ -1,3 +1,4 @@
+import { columnsAround } from "../../layout.js";
 import { CHANGES_ID, type GraphCommit, type GraphRef } from "../../messages.js";
 import { dateText, messages } from "../language.js";
 import type { Camera } from "./camera.js";
@@ -6,6 +7,8 @@ import type { Model } from "./model.js";
 
 /** 画面の外に、余分に作っておく行の数。 */
 const MARGIN = 3;
+/** 文字の始まりを、前後のこの行数の線に合わせる。1 行ごとにがたつかせない。 */
+const NEIGHBORS = 4;
 /** これより低い行には、文字を出さない。 */
 const MIN_TEXT_HEIGHT = 15;
 
@@ -105,6 +108,8 @@ export class RowList {
       }
       row.style.transform = `translateY(${camera.top(index)}px)`;
       row.style.height = `${height}px`;
+      const columns = columnsAround(model.rows.graph.rows, index, NEIGHBORS);
+      row.style.paddingLeft = `${camera.indent(columns)}px`;
       row.setAttribute("aria-selected", String(isSelected(index)));
       row.setAttribute("aria-posinset", String(index + 1));
       row.setAttribute(

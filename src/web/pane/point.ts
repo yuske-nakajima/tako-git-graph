@@ -11,6 +11,8 @@ import { codeOf, request } from "./request.js";
 
 /** zoom で光らせるときの拡大率。 */
 const ZOOM = 1.5;
+/** 指した行の文字を読める拡大率。これより縮めていたら、ここまで拡大する。 */
+const READABLE = 0.75;
 
 /** 見つからないだけなら null。読めなかったときは、理由を画面に出せるよう投げる。 */
 const orNull = <T>(value: Promise<T>): Promise<T | null> =>
@@ -101,9 +103,12 @@ async function point(app: App, request: TakoPointRequest): Promise<boolean> {
   void app.graph
     .reveal(selection.id, {
       center: true,
-      ...(isHighlight && style === "zoom"
-        ? { scale: Math.max(ZOOM, camera.scale) }
-        : {}),
+      scale:
+        isHighlight && style === "zoom"
+          ? Math.max(ZOOM, camera.scale)
+          : camera.scale < READABLE
+            ? 1
+            : camera.scale,
     })
     .then(() => {
       if (!isHighlight) {

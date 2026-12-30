@@ -14,6 +14,19 @@ const MARGIN = 2;
 const clamp = (value: number, low: number, high: number) =>
   Math.max(low, Math.min(value, Math.max(low, high)));
 
+interface FlyOptions {
+  /** 画面の中央に置く。省くと、見える所まで最小限だけ動く。 */
+  center?: boolean;
+  scale?: number;
+}
+
+/** 移っている先。 */
+interface Goal extends FlyOptions {
+  row: number;
+  column: number;
+  arrive: () => void;
+}
+
 /** グラフと一覧が同じ場所を見るための、共通の位置と拡大率。 */
 export class Camera {
   /** 画面の左上に来る、グラフの上の位置。 */
@@ -26,6 +39,7 @@ export class Camera {
   height = 0;
   reducedMotion = false;
   #flight: { cancel(): unknown } | null = null;
+  #goal: Goal | null = null;
 
   constructor(private readonly onChange: () => void) {}
 
@@ -33,6 +47,12 @@ export class Camera {
   get gutter(): number {
     const wanted = (this.columns + 1) * LANE * this.scale;
     return Math.round(Math.min(wanted, this.width * MAX_GUTTER));
+  }
+
+  /** 線が占める列の右端。グラフを描く幅は超えない。 */
+  indent(columns: number): number {
+    const right = ((columns + 1) * LANE - this.x) * this.scale;
+    return Math.max(0, Math.min(right, this.gutter));
   }
 
   get rowHeight(): number {
@@ -70,6 +90,28 @@ export class Camera {
   stop(): void {
     this.#flight?.cancel();
     this.#flight = null;
+    this.#goal?.arrive();
+    this.#goal = null;
+  }
+
+  /** 移っている途中なら、新しい大きさに合わせて飛び直す。 */
+  resize(width: number, height: number): void {
+    Object.assign(this, { width, height });
+    this.shift(this.x, this.y);
+  }
+
+  /** 並びや大きさの変化に合わせて、位置をずらす。移っている途中なら、続きから移る。 */
+  shift(x: number, y: number, moved?: { row: number; column: number }): void {
+    if (!this.#goal) {
+      this.jump(x, y);
+      return;
+    }
+    this.#flight?.cancel();
+    this.#flight = null;
+    Object.assign(this.#goal, moved);
+    Object.assign(this, this.#inside(x, y, this.scale));
+    this.onChange();
+    this.#fly(this.#goal);
   }
 
   /** 動きを付けずに移る。 */
@@ -94,46 +136,46 @@ export class Camera {
     );
   }
 
-  /** 行が見えるところまで、動きを付けて移る。終わるか、途中で操作されたら終わる。 */
-  flyTo(
-    row: number,
-    column: number,
-    options: { center?: boolean; scale?: number } = {},
-  ): Promise<void> {
-    const scale = clamp(options.scale ?? this.scale, MIN_SCALE, MAX_SCALE);
+  /** 行が見えるところまで、動きを付けて移る。着くか、途中で操作されたら終わる。 */
+  flyTo(row: number, column: number, options: FlyOptions = {}): Promise<void> {
+    this.stop();
+    return new Promise((resolve) => {
+      const goal = { ...options, row, column, arrive: resolve };
+      this.#goal = goal;
+      this.#fly(goal);
+    });
+  }
+
+  #target({ row, column, center, scale: wanted }: Goal) {
+    const scale = clamp(wanted ?? this.scale, MIN_SCALE, MAX_SCALE);
     const height = this.height / scale;
     const middle = (row + 0.5) * ROW - height / 2;
     const margin = Math.min(MARGIN * ROW, Math.max(0, (height - ROW) / 2));
-    const y = options.center
+    const y = center
       ? middle
       : clamp(this.y, (row + 1) * ROW + margin - height, row * ROW - margin);
     const gutter = this.gutter / this.scale;
     const x = clamp(this.x, (column + 2) * LANE - gutter, column * LANE);
-    const target = this.#inside(x, y, scale);
-    this.stop();
+    return this.#inside(x, y, scale);
+  }
+
+  #fly(goal: Goal): void {
+    const target = this.#target(goal);
     const still =
-      target.x === this.x && target.y === this.y && scale === this.scale;
+      target.x === this.x && target.y === this.y && target.scale === this.scale;
     if (this.reducedMotion || still) {
-      this.jump(target.x, target.y, scale);
-      return Promise.resolve();
+      this.jump(target.x, target.y, target.scale);
+      return;
     }
-    return new Promise((resolve) => {
-      const flight = animate(this, {
-        ...target,
-        duration: motion.duration.long,
-        ease: cubicBezier(...motion.easing.standard),
-        onUpdate: () => this.onChange(),
-        onComplete: () => {
-          this.#flight = null;
-          resolve();
-        },
-      });
-      this.#flight = {
-        cancel: () => {
-          flight.cancel();
-          resolve();
-        },
-      };
+    this.#flight = animate(this, {
+      ...target,
+      duration: motion.duration.long,
+      ease: cubicBezier(...motion.easing.standard),
+      onUpdate: () => this.onChange(),
+      onComplete: () => {
+        this.#flight = null;
+        this.stop();
+      },
     });
   }
 }

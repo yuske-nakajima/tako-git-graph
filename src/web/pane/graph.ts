@@ -34,7 +34,6 @@ export class Graph {
   readonly #list: RowList;
   readonly #scene: Scene;
   #loading = false;
-  #spotlight: { from: number; to: number } | null = null;
   #removeBubble: (() => void) | null = null;
 
   constructor(
@@ -60,8 +59,7 @@ export class Graph {
 
   #measure(): void {
     const { clientWidth, clientHeight } = this.#viewport;
-    Object.assign(this.camera, { width: clientWidth, height: clientHeight });
-    this.camera.jump(this.camera.x, this.camera.y);
+    this.camera.resize(clientWidth, clientHeight);
   }
 
   set reducedMotion(value: boolean) {
@@ -75,17 +73,21 @@ export class Graph {
   /** 中身を入れ替えて描く。anchor の行を、画面の同じ高さに保つ。 */
   update(keep: boolean): void {
     const anchor = keep ? this.#anchorRow() : null;
-    this.#spotlightOff();
+    if (!keep) this.#spotlightOff();
     this.#list.reset();
     this.#sync();
     const { rows } = this.model;
     const at = anchor?.ids
       .map((id) => rows.indexOf(id))
       .find((row) => row >= 0);
-    this.camera.jump(
-      keep ? this.camera.x : 0,
-      anchor && at !== undefined ? at * ROW - anchor.offset : 0,
-    );
+    const y = anchor && at !== undefined ? at * ROW - anchor.offset : 0;
+    const { selected } = this.#scene;
+    if (keep && selected >= 0)
+      this.camera.shift(this.camera.x, y, {
+        row: selected,
+        column: rows.graph.rows[selected]?.column ?? 0,
+      });
+    else this.camera.jump(keep ? this.camera.x : 0, y);
   }
 
   /** 更新する前の行の並び。並びが変わったあとに、場所を合わせるために使う。 */
@@ -120,10 +122,12 @@ export class Graph {
     const { id, from } = this.selection ?? { id: "", from: null };
     this.#scene.selected = rows.indexOf(id);
     this.#scene.from = from === null ? -1 : rows.indexOf(from);
+    if (this.#scene.spotlight) this.#scene.spotlight.row = this.#scene.selected;
   }
 
   select(selection: Selection | null): void {
     const changed = selection?.id !== this.selection?.id;
+    this.#spotlightOff();
     this.selection = selection;
     this.#syncSelection();
     if (changed && selection && !this.camera.reducedMotion) {
@@ -152,17 +156,14 @@ export class Graph {
   #spotlightOff(): void {
     this.#removeBubble?.();
     this.#removeBubble = null;
-    this.#spotlight = null;
     this.#scene.spotlight = null;
   }
 
   /** 選んでいるコミットを光らせ、説明を添える。 */
   spotlight(style: Spotlight["style"], message: string | null): void {
     this.#spotlightOff();
-    const { selected, from } = this.#scene;
+    const { selected } = this.#scene;
     if (selected < 0) return;
-    const rows = from < 0 ? [selected] : [selected, from];
-    this.#spotlight = { from: Math.min(...rows), to: Math.max(...rows) };
     const { reducedMotion } = this.camera;
     if (!reducedMotion) {
       const spotlight: Spotlight = { row: selected, style, progress: 0 };
@@ -198,11 +199,8 @@ export class Graph {
       (row) => row >= low && row <= high && low >= 0,
       this.selection?.id ?? null,
     );
-    if (this.#spotlight) {
-      const { from: top, to: bottom } = this.#spotlight;
-      this.#anchor.style.transform = `translateY(${camera.top(top)}px)`;
-      this.#anchor.style.height = `${(bottom - top + 1) * camera.rowHeight}px`;
-    }
+    this.#anchor.style.transform = `translateY(${camera.top(low)}px)`;
+    this.#anchor.style.height = `${(high - low + 1) * camera.rowHeight}px`;
     this.#canvas.redraw();
     void this.#loadAhead();
   }

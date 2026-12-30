@@ -19,6 +19,23 @@ export interface GraphRow {
   strands: Strand[];
 }
 
+/** 前後の行も含めて、線と点が占める列の数。 */
+export function columnsAround(
+  rows: readonly GraphRow[],
+  row: number,
+  margin: number,
+): number {
+  let columns = 1;
+  for (let at = Math.max(0, row - margin); at <= row + margin; at += 1) {
+    const item = rows[at];
+    if (!item) break;
+    columns = Math.max(columns, item.column + 1);
+    for (const { from, to } of item.strands)
+      columns = Math.max(columns, from + 1, to + 1);
+  }
+  return columns;
+}
+
 interface Lane {
   parent: string;
   color: number;
