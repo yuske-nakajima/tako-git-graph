@@ -11,6 +11,31 @@ export function includesWords(target: string, text: string): boolean {
   return words.every((word) => whole.includes(word));
 }
 
+/**
+ * 打った文字と同じ名前、その文字が最後の段にある名前、その文字で始まる名前の順に選ぶ。
+ * @param options 名前を title に持つ項目。まとまりは選ばない
+ */
+export function closestOf(
+  options: readonly HTMLElement[],
+  text: string,
+): number {
+  const typed = plain(text);
+  const tests: ((name: string) => boolean)[] = [
+    (name) => name === typed,
+    (name) => name.endsWith(`/${typed}`),
+    (name) => name.startsWith(typed),
+    () => true,
+  ];
+  for (const test of tests) {
+    const at = options.findIndex(
+      (option) =>
+        !option.hasAttribute("aria-expanded") && test(plain(option.title)),
+    );
+    if (at >= 0) return at;
+  }
+  return 0;
+}
+
 /** 打った文字を、名前、場所、ブランチのどれかに含むもの。 */
 export const matchChoices = (
   choices: readonly RepositoryChoice[],

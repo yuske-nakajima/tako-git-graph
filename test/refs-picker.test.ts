@@ -161,6 +161,40 @@ describe("移る先の一覧", () => {
     expect(reveal).toHaveBeenCalled();
   });
 
+  it("打った名前と同じもの、その名前で終わるもの、始まるものの順に選ぶ", () => {
+    const { picker, type, press, onPick, button } = start("feat/ui");
+    const pick = (text: string) => {
+      type(text);
+      press("Enter");
+      button.click();
+      return onPick.mock.lastCall?.[0];
+    };
+    picker.set(
+      refs("branch", "fix/domain", "a/main", "main", "a/pre-login", "x/login"),
+      null,
+    );
+    expect(pick("MAIN")).toBe("id-main");
+    expect(pick("login")).toBe("id-x/login");
+    expect(pick("x/log")).toBe("id-x/login");
+    expect(pick("dom")).toBe("id-fix/domain");
+  });
+
+  it("選んでいた名前が消えたら、近くの項目を選んで見せる", () => {
+    const reveal = vi.fn();
+    Element.prototype.scrollIntoView = reveal;
+    const { picker, press, active } = start();
+    for (const key of ["ArrowDown", "ArrowRight", "ArrowDown", "ArrowDown"])
+      press(key);
+    expect(active()).toBe("ui");
+    reveal.mockClear();
+    picker.set(
+      ALL.filter(({ name }) => name !== "feat/ui"),
+      "main",
+    );
+    expect(active()).toBe("fix");
+    expect(reveal).toHaveBeenCalled();
+  });
+
   it("移る先がなければ、押せない", () => {
     const { picker, button, panel } = start();
     picker.set([], null);

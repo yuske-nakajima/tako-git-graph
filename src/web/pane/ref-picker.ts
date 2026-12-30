@@ -1,6 +1,6 @@
 import type { GraphRef, RefKind } from "../../messages.js";
 import { messages } from "../language.js";
-import { groupOf, includesWords, nameText } from "./choices.js";
+import { closestOf, groupOf, includesWords, nameText } from "./choices.js";
 import { element } from "./dom.js";
 import { Dropdown } from "./dropdown.js";
 import { type RefNode, refTree } from "./ref-tree.js";
@@ -52,16 +52,21 @@ export class RefPicker {
       JSON.stringify(refs) === JSON.stringify(this.#refs);
     this.#refs = refs;
     this.#branch = branch;
-    const { isOpen, button } = this.#dropdown;
-    if (isOpen && refs.length === 0) this.#dropdown.close();
+    const { isOpen, button, options } = this.#dropdown;
     button.disabled = refs.length === 0;
-    if (this.#dropdown.isOpen && !isSame) this.#render(this.#activeKey);
-  }
-
-  get #activeKey(): string | undefined {
-    return this.#dropdown.options.find(
+    if (!isOpen || isSame) return;
+    if (refs.length === 0) {
+      this.#dropdown.close();
+      return;
+    }
+    const at = options.findIndex(
       (option) => option.getAttribute("aria-selected") === "true",
-    )?.dataset.key;
+    );
+    const key = options[at]?.dataset.key;
+    this.#render(key, at);
+    // 選んでいた名前が消えたときは、代わりに選んだ項目を見せる
+    if (this.#dropdown.options.every(({ dataset }) => dataset.key !== key))
+      this.#dropdown.reveal();
   }
 
   #isOpen(key: string): boolean {
@@ -142,8 +147,11 @@ export class RefPicker {
     });
   }
 
-  /** @param active 選んでおく項目。省くと、検索では最初の名前、ほかでは先頭 */
-  #render(active?: string): void {
+  /**
+   * @param active 選んでおく項目。省くと、検索では打った文字に一番近い名前、ほかでは先頭
+   * @param near その項目がないときに選ぶ番号
+   */
+  #render(active?: string, near?: number): void {
     const { text } = this.#dropdown;
     const found = this.#refs.filter(({ name }) => includesWords(name, text));
     const isCurrent = ({ kind, name }: GraphRef) =>
@@ -159,15 +167,16 @@ export class RefPicker {
       options.push(...items);
       return [groupOf(label, items)];
     });
-    const first = text
-      ? options.findIndex((option) => !option.hasAttribute("aria-expanded"))
-      : 0;
+    const fallback = Math.min(
+      near ?? (text ? closestOf(options, text) : 0),
+      options.length - 1,
+    );
     const kept = options.findIndex(({ dataset }) => dataset.key === active);
     this.#dropdown.fill({
       children: groups,
       options,
       status: options.length > 0 ? messages.refHint : messages.noRefs,
-      active: Math.max(0, kept >= 0 ? kept : first),
+      active: Math.max(0, kept >= 0 ? kept : fallback),
     });
   }
 }
