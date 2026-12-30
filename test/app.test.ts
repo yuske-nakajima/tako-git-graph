@@ -199,40 +199,84 @@ describe("リポジトリの切り替え", () => {
 });
 
 describe("セッションへの追従", () => {
-  it("選んだセッションの場所のリポジトリに切り替える", async () => {
-    const app = await createApp();
-    const { followSession } = await import("../src/web/pane/follow.js");
-    const [first, second] = [TestRepository.create(), TestRepository.create()];
-    first.commit("first");
-    second.commit("second");
-    await followSession(app, { id: "session-1", directory: first.path });
-    expect(app.model.repository).toBe(first.path);
-    await followSession(app, { id: "session-2", directory: second.path });
-    expect(app.model.repository).toBe(second.path);
-  });
-
-  it("場所があとから届いても開く", async () => {
-    const app = await createApp();
-    const { followSession } = await import("../src/web/pane/follow.js");
+  const repository = (message: string) => {
     const git = TestRepository.create();
-    git.commit("root");
-    const following = followSession(app, { id: "session-1", directory: null });
-    app.session = { id: "session-1", directory: git.path };
-    await following;
-    expect(app.model.repository).toBe(git.path);
+    git.commit(message);
+    return git.path;
+  };
+  const createFollower = async () => {
+    const app = await createApp();
+    const { Follower } = await import("../src/web/pane/follow.js");
+    const follower = new Follower(app);
+    follower.started = true;
+    const receive = (sessionId: string, sessionCwd?: string | null) =>
+      follower.receive({ sessionId, sessionCwd });
+    return { app, receive };
+  };
+
+  it("選んだセッションの場所のリポジトリに切り替える", async () => {
+    const { app, receive } = await createFollower();
+    const [first, second] = [repository("first"), repository("second")];
+    await receive("session-1", first);
+    expect(app.model.repository).toBe(first);
+    await receive("session-2", second);
+    expect(app.model.repository).toBe(second);
   });
 
-  it("待つ間に利用者が選んだリポジトリを保つ", async () => {
-    const app = await createApp();
-    const { followSession } = await import("../src/web/pane/follow.js");
-    const [mine, chosen] = [TestRepository.create(), TestRepository.create()];
-    mine.commit("mine");
-    chosen.commit("chosen");
-    const following = followSession(app, { id: "session-1", directory: null });
-    await app.open(chosen.path);
-    app.session = { id: "session-1", directory: mine.path };
-    await following;
-    expect(app.model.repository).toBe(chosen.path);
+  it("場所があとから届いたら、待たずに開く", async () => {
+    const { app, receive } = await createFollower();
+    const place = repository("root");
+    const waiting = receive("session-1");
+    await receive("session-1", place);
+    expect(app.model.repository).toBe(place);
+    await waiting;
+    expect(app.model.repository).toBe(place);
+  });
+
+  it("代わりのリポジトリを開いたあとでも、場所が届いたら切り替える", async () => {
+    const { app, receive } = await createFollower();
+    const [other, mine] = [repository("other"), repository("mine")];
+    await receive("session-1", other);
+    await receive("session-1", mine);
+    expect(app.model.repository).toBe(mine);
+  });
+
+  it("利用者が選んだリポジトリを保ち、一覧だけを読み直す", async () => {
+    const { app, receive } = await createFollower();
+    const [mine, chosen] = [repository("mine"), repository("chosen")];
+    const waiting = receive("session-1");
+    await app.open(chosen);
+    await receive("session-1", mine);
+    await waiting;
+    expect(app.model.repository).toBe(chosen);
+    expect(app.repositories.current).toBe(mine);
+  });
+
+  it("同じセッションの場所が届かなくなっても、わかっている場所を保つ", async () => {
+    const { app, receive } = await createFollower();
+    const place = repository("root");
+    await receive("session-1", place);
+    await receive("session-1", null);
+    expect(app.session).toEqual({ id: "session-1", directory: place });
+  });
+
+  it("読んでいる間に場所が変わったら、新しい場所の一覧を使う", async () => {
+    const { app, receive } = await createFollower();
+    const [old, now] = [repository("old"), repository("now")];
+    let release = () => {};
+    hold = (route) =>
+      route.includes(encodeURIComponent(old))
+        ? new Promise((resolve) => {
+            release = resolve;
+          })
+        : undefined;
+    const first = receive("session-1", old);
+    await vi.waitFor(() => expect(release.length).toBe(1));
+    await receive("session-2", now);
+    release();
+    await first;
+    expect(app.model.repository).toBe(now);
+    expect(app.repositories.current).toBe(now);
   });
 });
 

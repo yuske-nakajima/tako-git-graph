@@ -5,7 +5,7 @@ import {
 import { isJapanese } from "../language.js";
 import { App } from "./app.js";
 import { need } from "./dom.js";
-import { followSession, readSession } from "./follow.js";
+import { Follower } from "./follow.js";
 import { listenKeys } from "./keys.js";
 import { readLocation } from "./location.js";
 import { listenPoint } from "./point.js";
@@ -16,6 +16,7 @@ const ANSWER_MS = 1000;
 
 document.documentElement.lang = isJapanese ? "ja" : "en";
 const app = new App();
+const follower = new Follower(app);
 listenKeys(need("list"), app);
 
 const wait = (time: number) =>
@@ -30,23 +31,19 @@ const located = new Promise<void>((resolve) => {
   hasLocation = resolve;
 });
 let first: string | null = null;
-let started = false;
 
 const restore = createRestore(app);
 
 listenTakoInit((message) => {
   const { theme, reducedMotion } = message;
-  const session = readSession(message);
   document.documentElement.dataset.theme = theme;
   app.graph.reducedMotion = reducedMotion;
   app.graph.readColors();
   hasInit();
-  if (started && session.id !== app.session.id)
-    void followSession(app, session).catch((error) => app.fail(error));
-  else app.session = session;
+  void follower.receive(message).catch((error) => app.fail(error));
 });
 listenTakoLocation((text) => {
-  if (started) {
+  if (follower.started) {
     void restore(text).catch((error) => app.fail(error));
     return;
   }
@@ -57,12 +54,12 @@ listenTakoLocation((text) => {
 async function start(): Promise<void> {
   if (window.parent !== window)
     await Promise.race([Promise.all([init, located]), wait(ANSWER_MS)]);
-  started = true;
+  follower.started = true;
   if (readLocation(first).repository) {
     await app.listRepositories();
     await restore(first);
   }
-  if (!app.model.repository) await followSession(app, app.session);
+  if (!app.model.repository) await follower.follow();
 }
 
 const ready = start().catch((error) => app.fail(error));

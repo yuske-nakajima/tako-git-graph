@@ -214,6 +214,11 @@ describe("tako が渡すセッションの場所", () => {
     });
     await places.setSession("session-1", before.path);
     expect((await ask(now.path)).current).toBe(now.path);
+    // 消えた worktree では、覚えている場所を使う
+    expect(await ask(`${now.path}-gone`)).toMatchObject({
+      current: before.path,
+      directory: before.path,
+    });
     // 絶対パスでなければ、サーバーの作業ディレクトリから読んでしまう
     expect((await ask(".")).current).toBe(before.path);
   });

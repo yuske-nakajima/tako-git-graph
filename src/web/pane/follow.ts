@@ -11,36 +11,59 @@ export interface Session {
   directory: string | null;
 }
 
-/** tako:init から、開いているセッションを読む。 */
-export function readSession(message: {
+/** tako:init のうち、セッションの追従に使う部分。 */
+interface SessionMessage {
   sessionId: string | null;
   sessionCwd?: unknown;
-}): Session {
-  const { sessionId, sessionCwd } = message;
-  return {
-    id: sessionId,
-    directory: typeof sessionCwd === "string" ? sessionCwd : null,
-  };
 }
 
 const wait = (time: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, time));
 
-/** セッションの場所にあるリポジトリを開く。 */
-export async function followSession(app: App, session: Session): Promise<void> {
-  app.session = session;
-  const { id } = session;
-  const { openings } = app;
-  for (let count = 0; count <= RETRIES; count += 1) {
-    await app.listRepositories();
-    if (app.session.id !== id) return;
-    if (app.repositories.directory || !id) break;
-    await wait(RETRY_MS);
-    // 待つ間に、利用者が別のリポジトリを選んだ
-    if (app.session.id !== id || app.openings !== openings) return;
+/** tako で開いているセッションの、場所にあるリポジトリを開く。 */
+export class Follower {
+  /** 画面の準備が済んだか。済むまでは、届いたセッションを覚えるだけにする。 */
+  started = false;
+  readonly #app: App;
+  #turn = 0;
+  /** 追従が最後に開いたときの app.openings。違えば、利用者か URL がほかの場所を選んでいる。 */
+  #openings: number | null = null;
+
+  constructor(app: App) {
+    this.#app = app;
   }
-  if (app.openings !== openings) return;
-  const { current, repositories } = app.repositories;
-  const place = current ?? repositories[0]?.path;
-  if (place) await app.open(place, true);
+
+  async receive({ sessionId: id, sessionCwd }: SessionMessage): Promise<void> {
+    const app = this.#app;
+    const directory = typeof sessionCwd === "string" ? sessionCwd : null;
+    const same = id === app.session.id;
+    // 場所のない知らせで、わかっている場所を消さない
+    if (same && (directory === null || directory === app.session.directory))
+      return;
+    app.session = { id, directory };
+    if (!this.started) return;
+    if (same && app.openings !== this.#openings) await app.listRepositories();
+    else await this.follow();
+  }
+
+  async follow(): Promise<void> {
+    const app = this.#app;
+    const turn = ++this.#turn;
+    const { openings } = app;
+    this.#openings = openings;
+    const stale = () => turn !== this.#turn || app.openings !== openings;
+    for (let count = 0; count <= RETRIES; count += 1) {
+      await app.listRepositories();
+      if (stale()) return;
+      if (app.repositories.directory || !app.session.id) break;
+      await wait(RETRY_MS);
+      if (stale()) return;
+    }
+    const { current, repositories } = app.repositories;
+    const place = current ?? repositories[0]?.path;
+    if (!place) return;
+    const opening = app.open(place, true);
+    this.#openings = app.openings;
+    await opening;
+  }
 }

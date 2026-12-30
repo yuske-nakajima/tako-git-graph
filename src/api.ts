@@ -70,8 +70,14 @@ export function createApi({
     place: string | null,
   ): Promise<RepositoryList> => {
     const known = session ? await places.session(session) : null;
-    const directory = place && path.isAbsolute(place) ? place : known;
-    const current = directory ? await open(directory).catch(() => null) : null;
+    const given = place && path.isAbsolute(place) ? place : null;
+    let directory = given ?? known;
+    let current = directory ? await open(directory).catch(() => null) : null;
+    // 消えた worktree などでは、覚えている場所を使う
+    if (!current && known && known !== directory) {
+      current = await open(known).catch(() => null);
+      if (current) directory = known;
+    }
     const found = new Map<string, RepositoryInfo>();
     const add = (items: RepositoryInfo[]) => {
       for (const item of items)

@@ -90,10 +90,14 @@ export class App {
   }
 
   async listRepositories(): Promise<void> {
-    this.repositories = await request<RepositoryList>("/repositories", {
-      session: this.session.id,
-      directory: this.session.directory,
+    const { session } = this;
+    const repositories = await request<RepositoryList>("/repositories", {
+      session: session.id,
+      directory: session.directory,
     });
+    // 待つ間にセッションが変わったら、その場所の一覧を読む
+    if (session !== this.session) return this.listRepositories();
+    this.repositories = repositories;
     this.showRepositories();
   }
 
