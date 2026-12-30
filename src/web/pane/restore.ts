@@ -2,12 +2,13 @@ import { CHANGES_ID } from "../../messages.js";
 import { messages } from "../language.js";
 import type { App } from "./app.js";
 import { readLocation } from "./location.js";
+import { loadAll } from "./travel.js";
 
 /** 選ぶコミットがあるか。絞り込みの外にあっても、絞り込みは外さない。 */
 async function hasCommits(app: App, ids: string[]): Promise<boolean> {
   const { model } = app;
   if (ids.includes(CHANGES_ID)) return (model.info?.changes ?? 0) > 0;
-  if (!model.filtering) return app.loadAll(ids);
+  if (!model.filtering) return loadAll(app, ids);
   for (const id of ids) if (!(await model.loadUntil(id))) return false;
   return true;
 }

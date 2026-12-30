@@ -6,8 +6,9 @@ import {
 import { CHANGES_ID } from "../../messages.js";
 import { parseTarget, type Target } from "../../target.js";
 import type { App } from "./app.js";
-import type { Selection } from "./graph.js";
+import type { Selection } from "./place.js";
 import { codeOf, request } from "./request.js";
+import { loadAll } from "./travel.js";
 
 /** zoom で光らせるときの拡大率。 */
 const ZOOM = 1.5;
@@ -64,9 +65,9 @@ async function show(app: App, target: Target): Promise<boolean> {
   if (!selection) return false;
   const ids = [selection.id, ...(selection.from ? [selection.from] : [])];
   // 画面が、直前のコミットや変更をまだ読んでいないことがある
-  if (!(await app.loadAll(ids))) {
-    if (await app.model.refresh()) app.reload();
-    if (!(await app.loadAll(ids))) return false;
+  if (!(await loadAll(app, ids))) {
+    if (await app.model.refresh()) app.show(true);
+    if (!(await loadAll(app, ids))) return false;
   }
   app.select(selection);
   return true;

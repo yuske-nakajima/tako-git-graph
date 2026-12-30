@@ -1,7 +1,7 @@
 import type { GraphRef, RepositoryList } from "../../messages.js";
 import { messages } from "../language.js";
 import { button, element, need } from "./dom.js";
-import type { Filter } from "./model.js";
+import type { Filter } from "./history.js";
 
 /** 場所は絶対パスなので、重ならない。 */
 const OTHER = "other";

@@ -2,11 +2,10 @@ import {
   CHANGES_ID,
   type CommitDetail,
   type Comparison,
-  type FileList,
 } from "../../messages.js";
 import { messages } from "../language.js";
 import { createAsk, type Place } from "./ask.js";
-import { describeCommit } from "./describe.js";
+import { parentSelect, readContent } from "./content.js";
 import { selectedLines } from "./diff.js";
 import {
   button,
@@ -116,7 +115,10 @@ export class Detail {
     const turn = ++this.#turn;
     this.#failed = false;
     try {
-      const [content, files] = await this.#read(place, opened);
+      const [content, files] = await readContent(place, opened, {
+        onJump: this.handlers.onJump,
+        parentChoice: (commit) => this.#parentChoice(place.repository, commit),
+      });
       // diff の高さが決まってから入れ替えると、見ている位置がずれない
       if (same) await Promise.all([...opened].map((path) => files.open(path)));
       if (turn !== this.#turn) return;
@@ -147,56 +149,12 @@ export class Detail {
     }
   }
 
-  async #read(
-    { repository, id, from }: Place,
-    opened: ReadonlySet<string>,
-  ): Promise<[HTMLElement[], Files]> {
-    if (id === CHANGES_ID) {
-      const list = await request<FileList>("/changes", { repository });
-      return [[], new Files(list, { repository }, opened)];
-    }
-    if (from) {
-      const range = await request<Comparison>("/comparison", {
-        repository,
-        from,
-        to: id,
-      });
-      return [
-        [element("p", {}, messages.rangeCommits(range.commits))],
-        new Files(range, { repository, from, to: id }, opened),
-      ];
-    }
-    const commit = await request<CommitDetail>("/commit", { repository, id });
-    return [
-      describeCommit(
-        commit,
-        this.handlers.onJump,
-        commit.parents.length > 1
-          ? this.#parentChoice(repository, commit)
-          : null,
-      ),
-      new Files(commit, { repository, to: id }, opened),
-    ];
-  }
-
   /** マージを、どの親と比べるかを選ぶ。 */
   #parentChoice(
     repository: string,
     { id, parents }: CommitDetail,
   ): HTMLElement {
-    const select = element(
-      "select",
-      {},
-      ...parents.map((parent, index) => {
-        const option = element(
-          "option",
-          {},
-          messages.parent(index + 1, shortId(parent)),
-        );
-        option.value = parent;
-        return option;
-      }),
-    );
+    const select = parentSelect(parents);
     let turn = 0;
     select.addEventListener("change", async () => {
       const [mine, from] = [++turn, select.value];

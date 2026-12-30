@@ -11,8 +11,10 @@ import { CHANGES_ID } from "../src/messages.js";
 import { Places } from "../src/places.js";
 import { Watcher } from "../src/watch.js";
 import type { App } from "../src/web/pane/app.js";
+import { listenKeys } from "../src/web/pane/keys.js";
 import { writeLocation } from "../src/web/pane/location.js";
 import { createRestore } from "../src/web/pane/restore.js";
+import { go, loadAll, pick } from "../src/web/pane/travel.js";
 import { TestRepository, temporaryDirectory } from "./repository.js";
 
 const HTML = readFileSync(
@@ -142,7 +144,7 @@ describe("絞り込み", () => {
     await app.open(git.path);
     const old = ids[2500] as string;
     await app.filter({ text: old, path: "" });
-    await app.pick(old, false);
+    await pick(app, old, false);
     await app.filter({ text: "", path: "" });
     const row = app.model.rows.indexOf(old);
     expect(row).toBe(2500);
@@ -157,9 +159,9 @@ describe("絞り込み", () => {
     const old = git.commit("old");
     const recent = git.commit("recent");
     await app.open(git.path);
-    await app.pick(old, false);
+    await pick(app, old, false);
     await app.filter({ text: "recent", path: "" });
-    await app.pick(recent, true);
+    await pick(app, recent, true);
     expect(title()).toBe(`${old.slice(0, 8)} to ${recent.slice(0, 8)}`);
   });
 
@@ -169,7 +171,7 @@ describe("絞り込み", () => {
     await app.open(git.path);
     const [recent, old] = [ids[100] as string, ids[2500] as string];
     await app.filter({ text: old, path: "" });
-    expect(await app.loadAll([old, recent])).toBe(true);
+    expect(await loadAll(app, [old, recent])).toBe(true);
     app.select({ id: old, from: recent });
     expect(title()).toBe(`${old.slice(0, 8)} to ${recent.slice(0, 8)}`);
   });
@@ -201,7 +203,7 @@ describe("詳細の欄", () => {
     const app = await createApp();
     const { git, ids } = manyCommits(100);
     await app.open(git.path);
-    await app.pick(ids[18] as string, false);
+    await pick(app, ids[18] as string, false);
     const { camera } = app.graph;
     expect(camera.height).toBe(260);
     expect(camera.top(19)).toBeLessThanOrEqual(260);
@@ -216,12 +218,12 @@ describe("詳細の欄", () => {
       if (route.startsWith("/commit")) throw new Error("down");
       return undefined;
     };
-    await app.pick(id, false);
+    await pick(app, id, false);
     const text = () => document.querySelector("#detail .body")?.textContent;
     await expect.poll(text).not.toBe("");
     expect(text()).not.toContain("the message");
     hold = null;
-    await app.pick(id, false);
+    await pick(app, id, false);
     await expect.poll(text).toContain("the message");
   });
 
@@ -235,7 +237,7 @@ describe("詳細の欄", () => {
     git.commit("root");
     git.write("a.txt", "2\n");
     await app.open(git.path);
-    await app.pick(CHANGES_ID, false);
+    await pick(app, CHANGES_ID, false);
     await expect
       .poll(() => document.querySelector("#detail .path")?.textContent)
       .toBe("a.txt");
@@ -277,6 +279,31 @@ describe("詳細の欄", () => {
   });
 });
 
+describe("キーボード", () => {
+  it("行を辿って選び、戻る操作の履歴には積まない", async () => {
+    const app = await createApp();
+    const { git, ids } = manyCommits(5);
+    await app.open(git.path);
+    const list = document.getElementById("list") as HTMLElement;
+    listenKeys(list, app);
+    const locate = vi.spyOn(app, "locate");
+    const press = (key: string, shiftKey = false) =>
+      list.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey }));
+    press("Home");
+    press("ArrowDown");
+    expect(app.graph.selection).toEqual({ id: ids[1], from: null });
+    press("ArrowDown", true);
+    await expect
+      .poll(() => app.graph.selection)
+      .toEqual({ id: ids[2], from: ids[1] });
+    expect(locate.mock.calls).toEqual([[true], [true], [true]]);
+    await pick(app, ids[4] as string, false);
+    expect(locate).toHaveBeenLastCalledWith(false);
+    press("Escape");
+    expect(app.graph.selection).toBeNull();
+  });
+});
+
 describe("古い中身を残さない", () => {
   it("閉じている間に変わったファイルを、開き直したら読み直す", async () => {
     const app = await createApp();
@@ -284,7 +311,7 @@ describe("古い中身を残さない", () => {
     git.commit("root");
     git.write("new.txt", "before\n");
     await app.open(git.path);
-    await app.pick(CHANGES_ID, false);
+    await pick(app, CHANGES_ID, false);
     const row = await app.detail.openFile("new.txt");
     expect(row?.textContent).toContain("+before");
     (row as HTMLDetailsElement).open = false;
@@ -310,7 +337,7 @@ describe("古い中身を残さない", () => {
     const merge = git.commitTree("merge", one, two);
     git.git("reset", "--quiet", "--hard", merge);
     await app.open(git.path);
-    await app.pick(merge, false);
+    await pick(app, merge, false);
     const find = () =>
       document.querySelector<HTMLSelectElement>("#detail .body select");
     await expect.poll(find).not.toBeNull();
@@ -319,7 +346,7 @@ describe("古い中身を残さない", () => {
     select.value = two;
     select.dispatchEvent(new Event("change"));
     await expect.poll(() => app.detail.asked?.from).toBe(two);
-    await app.pick(root, false);
+    await pick(app, root, false);
     expect(app.detail.asked).toMatchObject({ id: root, from: null });
   });
 });
@@ -353,7 +380,7 @@ describe("URL の場所", () => {
         : undefined;
     const restoring = createRestore(app)(query(git.path, ids[2500] as string));
     await new Promise((resolve) => setTimeout(resolve, 200));
-    await app.pick(ids[3] as string, false);
+    await pick(app, ids[3] as string, false);
     release();
     await restoring;
     expect(title()).toBe((ids[3] as string).slice(0, 8));
@@ -370,7 +397,7 @@ describe("失敗の知らせ", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     app.fail(new Error("x"));
     expect(notice().hidden).toBe(false);
-    await app.go(id);
+    await go(app, id);
     expect(notice().hidden).toBe(true);
     app.fail(new Error("x"));
     notice().querySelector("button")?.click();

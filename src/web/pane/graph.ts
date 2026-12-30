@@ -1,23 +1,23 @@
-import { motion } from "@yuske-nakajima/tako-plugin-kit";
-import { animate, cubicBezier } from "animejs";
 import { CHANGES_ID } from "../../messages.js";
+import { Anchor } from "./anchor.js";
 import { Camera, ROW } from "./camera.js";
 import { Canvas } from "./canvas.js";
 import { need } from "./dom.js";
 import { listenGestures } from "./gestures.js";
 import { Light } from "./light.js";
+import { growMark } from "./mark.js";
 import type { Model } from "./model.js";
+import type { Selection } from "./place.js";
 import { RowList } from "./rows.js";
-import type { Scene, Spotlight } from "./scene.js";
+import {
+  createScene,
+  type Scene,
+  type Spotlight,
+  selectedRange,
+} from "./scene.js";
 
 /** 端に近づいたら続きを読む行数。 */
 const AHEAD = 300;
-
-export interface Selection {
-  id: string;
-  /** 範囲の始まり。1 つだけ選んでいれば null。 */
-  from: string | null;
-}
 
 export interface GraphHandlers {
   onPick: (id: string, extend: boolean) => void;
@@ -30,7 +30,8 @@ export class Graph {
   readonly camera = new Camera(() => this.render());
   selection: Selection | null = null;
   readonly #viewport = need("viewport");
-  readonly #anchor = need("spotlight");
+  readonly #frame = need("spotlight");
+  readonly #anchor = new Anchor();
   readonly #light: Light;
   readonly #canvas: Canvas;
   readonly #list: RowList;
@@ -41,18 +42,11 @@ export class Graph {
     private readonly model: Model,
     private readonly handlers: GraphHandlers,
   ) {
-    this.#scene = {
-      rows: [],
-      selected: -1,
-      from: -1,
-      mark: 1,
-      head: -1,
-      changes: -1,
-      isMerge: (row) => (this.model.rows.commits[row]?.parents.length ?? 0) > 1,
-      spotlight: null,
-    };
+    this.#scene = createScene(
+      (row) => (this.model.rows.commits[row]?.parents.length ?? 0) > 1,
+    );
     this.#canvas = new Canvas(need("gutter"), this.camera, this.#scene);
-    this.#light = new Light(this.#anchor, this.#scene, () =>
+    this.#light = new Light(this.#frame, this.#scene, () =>
       this.#canvas.redraw(),
     );
     this.#list = new RowList(need("list"), this.camera, model);
@@ -93,7 +87,9 @@ export class Graph {
 
   /** 中身を入れ替えて描く。anchor の行を、画面の同じ高さに保つ。 */
   update(keep: boolean): void {
-    const anchor = keep ? this.#anchorRow() : null;
+    const anchor = keep
+      ? this.#anchor.find(this.camera, this.selection?.id)
+      : null;
     if (!keep) this.#light.off();
     this.#list.reset();
     this.#sync();
@@ -111,27 +107,11 @@ export class Graph {
     else this.camera.jump(keep ? this.camera.x : 0, y);
   }
 
-  /** 更新する前の行の並び。並びが変わったあとに、場所を合わせるために使う。 */
-  #lastIds: string[] = [];
-
-  /** 選んだ行が見えていればその行、なければ一番上に見えている行からの並び。 */
-  #anchorRow(): { ids: string[]; offset: number } | null {
-    const { y } = this.camera;
-    const { first, last } = this.camera.visible();
-    const selected = this.selection
-      ? this.#lastIds.indexOf(this.selection.id)
-      : -1;
-    const isShown = selected >= first && selected <= last;
-    if (y <= 0 && !isShown) return null;
-    const row = isShown ? selected : first;
-    return { ids: this.#lastIds.slice(row), offset: row * ROW - y };
-  }
-
   #sync(): void {
     const { rows, info } = this.model;
     this.camera.rows = rows.commits.length;
     this.camera.columns = Math.max(1, rows.graph.columns);
-    this.#lastIds = rows.commits.map(({ id }) => id);
+    this.#anchor.ids = rows.commits.map(({ id }) => id);
     this.#scene.rows = rows.graph.rows;
     this.#scene.changes = rows.indexOf(CHANGES_ID);
     this.#scene.head = info?.head.commit ? rows.indexOf(info.head.commit) : -1;
@@ -152,13 +132,7 @@ export class Graph {
     this.selection = selection;
     this.#syncSelection();
     if (changed && selection && !this.camera.reducedMotion) {
-      this.#scene.mark = 0;
-      animate(this.#scene, {
-        mark: 1,
-        duration: motion.duration.medium,
-        ease: cubicBezier(...motion.easing.enter),
-        onUpdate: () => this.#canvas.redraw(),
-      });
+      growMark(this.#scene, () => this.#canvas.redraw());
     }
     this.render();
   }
@@ -186,15 +160,13 @@ export class Graph {
   render(): void {
     const { camera } = this;
     this.#viewport.style.setProperty("--gutter", `${camera.gutter}px`);
-    const { selected, from } = this.#scene;
-    const low = from < 0 ? selected : Math.min(selected, from);
-    const high = from < 0 ? selected : Math.max(selected, from);
+    const [low, high] = selectedRange(this.#scene);
     this.#list.render(
       (row) => row >= low && row <= high && low >= 0,
       this.selection?.id ?? null,
     );
-    this.#anchor.style.transform = `translateY(${camera.top(low)}px)`;
-    this.#anchor.style.height = `${(high - low + 1) * camera.rowHeight}px`;
+    this.#frame.style.transform = `translateY(${camera.top(low)}px)`;
+    this.#frame.style.height = `${(high - low + 1) * camera.rowHeight}px`;
     this.#canvas.redraw();
     void this.#loadAhead();
   }

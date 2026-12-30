@@ -23,6 +23,26 @@ export interface Scene {
   spotlight: Spotlight | null;
 }
 
+/** 何も選んでいない、空のグラフ。 */
+export function createScene(isMerge: Scene["isMerge"]): Scene {
+  return {
+    rows: [],
+    selected: -1,
+    from: -1,
+    mark: 1,
+    head: -1,
+    changes: -1,
+    isMerge,
+    spotlight: null,
+  };
+}
+
+/** 選んだ行の、上の端と下の端。 */
+export const selectedRange = ({ selected, from }: Scene): [number, number] =>
+  from < 0
+    ? [selected, selected]
+    : [Math.min(selected, from), Math.max(selected, from)];
+
 /** コミットから最初の親まで、行ごとに線が通る列。 */
 export function tracePath(
   rows: readonly GraphRow[],

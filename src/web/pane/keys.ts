@@ -1,4 +1,5 @@
 import type { App } from "./app.js";
+import { pick } from "./travel.js";
 
 /** 一覧をキーボードで辿る。 */
 export function listenKeys(list: HTMLElement, app: App): void {
@@ -43,6 +44,6 @@ export function listenKeys(list: HTMLElement, app: App): void {
     event.preventDefault();
     const next = move();
     const id = next === undefined ? undefined : commits[next]?.id;
-    if (id) void app.pick(id, event.shiftKey, true);
+    if (id) void pick(app, id, event.shiftKey, true);
   });
 }

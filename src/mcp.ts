@@ -1,4 +1,4 @@
-import { type CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { z } from "zod";
 import { dataDirectory } from "./data-directory.js";
@@ -9,52 +9,21 @@ import { listRefs, readHead } from "./git/refs.js";
 import { openRepository, resolveCommit } from "./git/repository.js";
 import { searchCommits } from "./git/search.js";
 import { readChanges } from "./git/working.js";
-import type { FileList } from "./messages.js";
+import {
+  brief,
+  isoDate,
+  MAX_LISTED,
+  repository,
+  revision,
+  run,
+  withDate,
+} from "./mcp-parts.js";
 import { VERSION } from "./package-info.js";
 import { Places } from "./places.js";
 
 const READ = { readOnlyHint: true, openWorldHint: false };
-const MAX_LISTED = 200;
 /** Claude Code が 1 度に受け取れる長さ（既定で 25,000 トークン）に収める。 */
 const MAX_PATCH_BYTES = 32 * 1024;
-
-const repository = z
-  .string()
-  .optional()
-  .describe(
-    "Absolute path inside the repository. Defaults to the session's working directory",
-  );
-const revision = z.string().min(1).max(1000);
-
-/** 誤りは、エージェントが直せるよう理由を返す。 */
-async function run(action: () => Promise<object>): Promise<CallToolResult> {
-  try {
-    return {
-      content: [{ type: "text", text: JSON.stringify(await action()) }],
-    };
-  } catch (error) {
-    return {
-      isError: true,
-      content: [{ type: "text", text: (error as Error).message }],
-    };
-  }
-}
-
-/** 壊れたコミットは、表せない日時を持つことがある。 */
-function isoDate(time: number): string | null {
-  const date = new Date(time * 1000);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
-}
-
-const withDate = <T extends { time: number }>({ time, ...rest }: T) => ({
-  ...rest,
-  date: isoDate(time),
-});
-
-const brief = <T extends FileList>(list: T): T => ({
-  ...list,
-  files: list.files.slice(0, MAX_LISTED),
-});
 
 export function createMcpServer(directory = process.cwd()): McpServer {
   const server = new McpServer(
