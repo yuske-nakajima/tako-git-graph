@@ -46,12 +46,16 @@ export class RefPicker {
 
   /** @param branch 今のブランチ */
   set(refs: readonly GraphRef[], branch: string | null): void {
+    // 作り直すと、押している途中の項目が消えて、押したことが届かない
+    const isSame =
+      branch === this.#branch &&
+      JSON.stringify(refs) === JSON.stringify(this.#refs);
     this.#refs = refs;
     this.#branch = branch;
     const { isOpen, button } = this.#dropdown;
     if (isOpen && refs.length === 0) this.#dropdown.close();
     button.disabled = refs.length === 0;
-    if (this.#dropdown.isOpen) this.#render(this.#activeKey);
+    if (this.#dropdown.isOpen && !isSame) this.#render(this.#activeKey);
   }
 
   get #activeKey(): string | undefined {
@@ -68,6 +72,7 @@ export class RefPicker {
     const set = this.#dropdown.text ? this.#closed : this.#opened;
     if (!set.delete(key)) set.add(key);
     this.#render(key);
+    this.#dropdown.reveal();
   }
 
   /** 打っている間は、左右のキーを文字の移動に使う。 */
@@ -158,11 +163,11 @@ export class RefPicker {
       ? options.findIndex((option) => !option.hasAttribute("aria-expanded"))
       : 0;
     const kept = options.findIndex(({ dataset }) => dataset.key === active);
-    this.#dropdown.fill(
-      groups,
+    this.#dropdown.fill({
+      children: groups,
       options,
-      options.length > 0 ? messages.refHint : messages.noRefs,
-      Math.max(0, kept >= 0 ? kept : first),
-    );
+      status: options.length > 0 ? messages.refHint : messages.noRefs,
+      active: Math.max(0, kept >= 0 ? kept : first),
+    });
   }
 }

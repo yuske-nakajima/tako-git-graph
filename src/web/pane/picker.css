@@ -107,14 +107,23 @@
   padding-left: calc(var(--tako-space-sm) + var(--level) * 1.25em);
 }
 
-.picker-list [aria-expanded] .picker-name::before {
+/* 印の幅をそろえ、同じ段の名前の頭を合わせる */
+.picker-list [role="treeitem"] .picker-name::before {
   display: inline-block;
   width: 1.25em;
+  content: "";
+}
+
+.picker-list [role="treeitem"][aria-current="true"] .picker-name::before {
+  content: "✓";
+}
+
+.picker-list [role="treeitem"][aria-expanded] .picker-name::before {
   color: var(--tako-color-text-muted);
   content: "▸";
 }
 
-.picker-list [aria-expanded="true"] .picker-name::before {
+.picker-list [role="treeitem"][aria-expanded="true"] .picker-name::before {
   content: "▾";
 }
 

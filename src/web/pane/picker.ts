@@ -97,11 +97,12 @@ export class Picker {
       options.push(...items);
       return items.length > 0 ? [groupOf(messages.groups[group], items)] : [];
     });
-    this.#dropdown.fill(
-      [...typed, ...groups],
+    this.#dropdown.fill({
+      children: [...typed, ...groups],
       options,
-      this.#state ??
+      status:
+        this.#state ??
         (options.length > 0 ? messages.pickerHint : messages.noChoices),
-    );
+    });
   }
 }

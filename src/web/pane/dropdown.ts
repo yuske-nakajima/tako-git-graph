@@ -16,6 +16,15 @@ export interface DropdownParts {
   onKey?: (key: string, active: HTMLElement | undefined) => boolean;
 }
 
+export interface DropdownContent {
+  children: readonly HTMLElement[];
+  /** 上下のキーで選ぶ項目。children の中に、同じ順に並んでいる。 */
+  options: readonly HTMLElement[];
+  status: string;
+  /** 選んでおく項目の番号。 */
+  active?: number;
+}
+
 /** ボタンを押すと開く、検索の欄と一覧。項目は、使う側が並べる。 */
 export class Dropdown {
   readonly element: HTMLElement;
@@ -83,7 +92,10 @@ export class Dropdown {
         this.#toggle(false);
     });
     window.addEventListener("resize", () => this.#place());
-    this.#input.addEventListener("input", () => this.parts.onInput());
+    this.#input.addEventListener("input", () => {
+      this.parts.onInput();
+      this.#toTop();
+    });
     this.#panel.addEventListener("keydown", (event) => {
       if (isComposing(event)) return;
       const active = this.#options[this.#active];
@@ -130,7 +142,13 @@ export class Dropdown {
     this.#place();
     this.#input.value = "";
     this.parts.onOpen();
+    this.#toTop();
     this.#input.focus();
+  }
+
+  #toTop(): void {
+    this.#list.scrollTop = 0;
+    this.reveal();
   }
 
   close(): void {
@@ -138,32 +156,38 @@ export class Dropdown {
     this.button.focus();
   }
 
-  /** @param options 上下のキーで選ぶ項目。children の中に、同じ順に並んでいる */
-  fill(
-    children: readonly HTMLElement[],
-    options: readonly HTMLElement[],
-    status: string,
-    active = 0,
-  ): void {
+  /** 項目を置き換える。スクロールの位置は変えない。 */
+  fill({ children, options, status, active = 0 }: DropdownContent): void {
+    const { scrollTop } = this.#list;
     this.#options = [...options];
     options.forEach((option, index) => {
       option.id = `${this.parts.id}-${index}`;
     });
     this.#list.replaceChildren(...children);
+    this.#list.scrollTop = scrollTop;
     this.#status.textContent = status;
-    this.activate(active);
+    this.#select(active);
   }
 
+  /** 項目を選び、見えるところまでスクロールする。 */
   activate(index: number): void {
+    this.#select(index);
+    this.reveal();
+  }
+
+  /** 選んでいる項目が見えるところまでスクロールする。 */
+  reveal(): void {
+    this.#options[this.#active]?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  #select(index: number): void {
     const count = this.#options.length;
     this.#active = count === 0 ? 0 : (index + count) % count;
     this.#options.forEach((option, at) => {
       option.setAttribute("aria-selected", String(at === this.#active));
     });
     const active = this.#options[this.#active];
-    if (active) {
-      this.#input.setAttribute("aria-activedescendant", active.id);
-      active.scrollIntoView?.({ block: "nearest" });
-    } else this.#input.removeAttribute("aria-activedescendant");
+    if (active) this.#input.setAttribute("aria-activedescendant", active.id);
+    else this.#input.removeAttribute("aria-activedescendant");
   }
 }
