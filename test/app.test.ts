@@ -198,6 +198,44 @@ describe("リポジトリの切り替え", () => {
   });
 });
 
+describe("セッションへの追従", () => {
+  it("選んだセッションの場所のリポジトリに切り替える", async () => {
+    const app = await createApp();
+    const { followSession } = await import("../src/web/pane/follow.js");
+    const [first, second] = [TestRepository.create(), TestRepository.create()];
+    first.commit("first");
+    second.commit("second");
+    await followSession(app, { id: "session-1", directory: first.path });
+    expect(app.model.repository).toBe(first.path);
+    await followSession(app, { id: "session-2", directory: second.path });
+    expect(app.model.repository).toBe(second.path);
+  });
+
+  it("場所があとから届いても開く", async () => {
+    const app = await createApp();
+    const { followSession } = await import("../src/web/pane/follow.js");
+    const git = TestRepository.create();
+    git.commit("root");
+    const following = followSession(app, { id: "session-1", directory: null });
+    app.session = { id: "session-1", directory: git.path };
+    await following;
+    expect(app.model.repository).toBe(git.path);
+  });
+
+  it("待つ間に利用者が選んだリポジトリを保つ", async () => {
+    const app = await createApp();
+    const { followSession } = await import("../src/web/pane/follow.js");
+    const [mine, chosen] = [TestRepository.create(), TestRepository.create()];
+    mine.commit("mine");
+    chosen.commit("chosen");
+    const following = followSession(app, { id: "session-1", directory: null });
+    await app.open(chosen.path);
+    app.session = { id: "session-1", directory: mine.path };
+    await following;
+    expect(app.model.repository).toBe(chosen.path);
+  });
+});
+
 describe("詳細の欄", () => {
   it("開いてグラフが縮んでも、押した行が見えている", async () => {
     const app = await createApp();

@@ -4,6 +4,7 @@ import { messages } from "../language.js";
 import { createToolbar } from "./controls.js";
 import { Detail } from "./detail.js";
 import { need } from "./dom.js";
+import type { Session } from "./follow.js";
 import { Graph } from "./graph.js";
 import type { Filter } from "./history.js";
 import { type Location, writeLocation } from "./location.js";
@@ -30,7 +31,7 @@ export class App {
     directory: null,
     repositories: [],
   };
-  session: string | null = null;
+  session: Session = { id: null, directory: null };
   readonly #updates = new Updates({
     onUpdate: async () => {
       if (!(await this.model.refresh())) return;
@@ -90,7 +91,8 @@ export class App {
 
   async listRepositories(): Promise<void> {
     this.repositories = await request<RepositoryList>("/repositories", {
-      session: this.session,
+      session: this.session.id,
+      directory: this.session.directory,
     });
     this.showRepositories();
   }

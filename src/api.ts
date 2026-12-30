@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
+import path from "node:path";
 import { compareCommits, readCommit } from "./git/commit.js";
 import { readDiff } from "./git/diff.js";
 import { type History, latestCommit, PAGE_SIZE } from "./git/log.js";
@@ -66,8 +67,10 @@ export function createApi({
   /** 切り替えられるリポジトリ。セッションの場所にあるものを先に並べる。 */
   const listRepositories = async (
     session: string | null,
+    place: string | null,
   ): Promise<RepositoryList> => {
-    const directory = session ? await places.session(session) : null;
+    const known = session ? await places.session(session) : null;
+    const directory = place && path.isAbsolute(place) ? place : known;
     const current = directory ? await open(directory).catch(() => null) : null;
     const found = new Map<string, RepositoryInfo>();
     const add = (items: RepositoryInfo[]) => {
@@ -113,7 +116,7 @@ export function createApi({
       throw new RequestError(400, "invalid", `${name} を読めません`);
     };
     if (url.pathname === "/repositories")
-      return listRepositories(query("session"));
+      return listRepositories(query("session"), query("directory"));
     const repository = await open(need("repository"));
     const directory = repository.path;
     switch (url.pathname) {
