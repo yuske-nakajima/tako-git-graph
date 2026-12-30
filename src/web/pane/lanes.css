@@ -1,0 +1,46 @@
+/* 線の色。隣り合う列を見分けられるよう、色相を離して並べる */
+:root {
+  --lane-0: #0a6aa1;
+  --lane-1: #c2410c;
+  --lane-2: #16714f;
+  --lane-3: #9333a8;
+  --lane-4: #8a6500;
+  --lane-5: #c02660;
+  --lane-6: #0f7a80;
+  --lane-7: #5b55c9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lane-0: #5ec2f0;
+    --lane-1: #ff9b62;
+    --lane-2: #5fd4a6;
+    --lane-3: #d69af0;
+    --lane-4: #f2c14e;
+    --lane-5: #ff8ab4;
+    --lane-6: #57d3d6;
+    --lane-7: #a5a1ff;
+  }
+}
+
+:root[data-theme="light"] {
+  --lane-0: #0a6aa1;
+  --lane-1: #c2410c;
+  --lane-2: #16714f;
+  --lane-3: #9333a8;
+  --lane-4: #8a6500;
+  --lane-5: #c02660;
+  --lane-6: #0f7a80;
+  --lane-7: #5b55c9;
+}
+
+:root[data-theme="dark"] {
+  --lane-0: #5ec2f0;
+  --lane-1: #ff9b62;
+  --lane-2: #5fd4a6;
+  --lane-3: #d69af0;
+  --lane-4: #f2c14e;
+  --lane-5: #ff8ab4;
+  --lane-6: #57d3d6;
+  --lane-7: #a5a1ff;
+}

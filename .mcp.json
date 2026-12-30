@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "tako-example": {
+    "tako-git-graph": {
       "command": "npx",
       "args": [
         "-y",
-        "@yuske-nakajima/tako-example@0.1.0",
+        "@yuske-nakajima/tako-git-graph@0.1.0",
         "mcp"
       ]
     }

@@ -1,0 +1,200 @@
+import { CHANGES_ID } from "../../messages.js";
+import { Anchor } from "./anchor.js";
+import { Camera, ROW } from "./camera.js";
+import { Canvas } from "./canvas.js";
+import { need } from "./dom.js";
+import { listenGestures } from "./gestures.js";
+import { Light } from "./light.js";
+import { growMark } from "./mark.js";
+import type { Model } from "./model.js";
+import type { Selection } from "./place.js";
+import { RowList } from "./rows.js";
+import {
+  createScene,
+  type Scene,
+  type Spotlight,
+  selectedRange,
+} from "./scene.js";
+
+/** 端に近づいたら続きを読む行数。 */
+const AHEAD = 300;
+
+export interface GraphHandlers {
+  onPick: (id: string, extend: boolean) => void;
+  onError: (error: unknown) => void;
+  onLoad: () => void;
+}
+
+/** グラフと一覧を、1 つのカメラで描く。 */
+export class Graph {
+  readonly camera = new Camera(() => this.render());
+  selection: Selection | null = null;
+  readonly #viewport = need("viewport");
+  readonly #frame = need("spotlight");
+  readonly #anchor = new Anchor();
+  readonly #light: Light;
+  readonly #canvas: Canvas;
+  readonly #list: RowList;
+  readonly #scene: Scene;
+  #loading = false;
+
+  constructor(
+    private readonly model: Model,
+    private readonly handlers: GraphHandlers,
+  ) {
+    this.#scene = createScene(
+      (row) => (this.model.rows.commits[row]?.parents.length ?? 0) > 1,
+    );
+    this.#canvas = new Canvas(need("gutter"), this.camera, this.#scene);
+    this.#light = new Light(this.#frame, this.#scene, () =>
+      this.#canvas.redraw(),
+    );
+    this.#list = new RowList(need("list"), this.camera, model);
+    listenGestures(this.#viewport, this.camera, handlers);
+    new ResizeObserver(() => this.#measure()).observe(this.#viewport);
+    this.#measure();
+  }
+
+  #resize(): void {
+    const { clientWidth, clientHeight } = this.#viewport;
+    const { width, height } = this.camera;
+    if (clientWidth !== width || clientHeight !== height)
+      this.camera.resize(clientWidth, clientHeight);
+  }
+
+  /** 大きさが変わっても、見えていた選んだ行を隠さない。 */
+  #measure(): void {
+    const { camera } = this;
+    const { selected } = this.#scene;
+    const isInView = () =>
+      selected >= 0 &&
+      camera.top(selected) >= 0 &&
+      camera.top(selected + 1) <= camera.height;
+    const wasInView = isInView();
+    this.#resize();
+    if (!wasInView || isInView() || camera.isMoving || camera.height === 0)
+      return;
+    if (this.selection) void this.reveal(this.selection.id);
+  }
+
+  set reducedMotion(value: boolean) {
+    this.camera.reducedMotion = value;
+  }
+
+  readColors(): void {
+    this.#canvas.readColors();
+  }
+
+  /** 中身を入れ替えて描く。anchor の行を、画面の同じ高さに保つ。 */
+  update(keep: boolean): void {
+    const anchor = keep
+      ? this.#anchor.find(this.camera, this.selection?.id)
+      : null;
+    if (!keep) this.#light.off();
+    this.#list.reset();
+    this.#sync();
+    const { rows } = this.model;
+    const at = anchor?.ids
+      .map((id) => rows.indexOf(id))
+      .find((row) => row >= 0);
+    const y = anchor && at !== undefined ? at * ROW - anchor.offset : 0;
+    const { selected } = this.#scene;
+    if (keep && selected >= 0)
+      this.camera.shift(this.camera.x, y, {
+        row: selected,
+        column: rows.graph.rows[selected]?.column ?? 0,
+      });
+    else this.camera.jump(keep ? this.camera.x : 0, y);
+  }
+
+  #sync(): void {
+    const { rows, info } = this.model;
+    this.camera.rows = rows.commits.length;
+    this.camera.columns = Math.max(1, rows.graph.columns);
+    this.#anchor.ids = rows.commits.map(({ id }) => id);
+    this.#scene.rows = rows.graph.rows;
+    this.#scene.changes = rows.indexOf(CHANGES_ID);
+    this.#scene.head = info?.head.commit ? rows.indexOf(info.head.commit) : -1;
+    this.#syncSelection();
+  }
+
+  #syncSelection(): void {
+    const { rows } = this.model;
+    const { id, from } = this.selection ?? { id: "", from: null };
+    this.#scene.selected = rows.indexOf(id);
+    this.#scene.from = from === null ? -1 : rows.indexOf(from);
+    if (this.#scene.spotlight) this.#scene.spotlight.row = this.#scene.selected;
+  }
+
+  select(selection: Selection | null): void {
+    const changed = selection?.id !== this.selection?.id;
+    this.#light.off();
+    this.selection = selection;
+    this.#syncSelection();
+    if (changed && selection && !this.camera.reducedMotion) {
+      growMark(this.#scene, () => this.#canvas.redraw());
+    }
+    this.render();
+  }
+
+  /** 行が見えるところまで移る。 */
+  async reveal(
+    id: string,
+    options: { center?: boolean; scale?: number } = {},
+  ): Promise<void> {
+    const row = this.model.rows.indexOf(id);
+    if (row < 0) return;
+    // 詳細の欄を開いた直後は、縮んだ大きさがまだ届いていない
+    this.#resize();
+    const column = this.model.rows.graph.rows[row]?.column ?? 0;
+    await this.camera.flyTo(row, column, options);
+  }
+
+  /** 選んでいるコミットを光らせ、説明を添える。 */
+  spotlight(style: Spotlight["style"], message: string | null): void {
+    if (this.#scene.selected < 0) return;
+    this.#light.on(style, message, this.camera.reducedMotion);
+    this.render();
+  }
+
+  render(): void {
+    const { camera } = this;
+    this.#viewport.style.setProperty("--gutter", `${camera.gutter}px`);
+    const [low, high] = selectedRange(this.#scene);
+    this.#list.render(
+      (row) => row >= low && row <= high && low >= 0,
+      this.selection?.id ?? null,
+    );
+    this.#frame.style.transform = `translateY(${camera.top(low)}px)`;
+    this.#frame.style.height = `${(high - low + 1) * camera.rowHeight}px`;
+    this.#canvas.redraw();
+    void this.#loadAhead();
+  }
+
+  async #loadAhead(): Promise<void> {
+    if (
+      this.#loading ||
+      this.model.done ||
+      this.camera.visible().last < this.camera.rows - AHEAD
+    )
+      return;
+    this.#loading = true;
+    try {
+      await this.model.loadMore();
+      this.#sync();
+      this.handlers.onLoad();
+    } catch (error) {
+      this.handlers.onError(error);
+      return;
+    } finally {
+      this.#loading = false;
+    }
+    this.render();
+  }
+
+  /** loadUntil で足した行を、並びに入れる。 */
+  extended(): void {
+    this.#sync();
+    this.render();
+  }
+}

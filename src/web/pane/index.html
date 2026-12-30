@@ -3,23 +3,27 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Example</title>
+    <title>Git Graph</title>
+    <link rel="stylesheet" href="./lanes.css" />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./rows.css" />
+    <link rel="stylesheet" href="./detail.css" />
   </head>
   <body>
+    <div id="toolbar" role="toolbar"></div>
+    <form id="other" hidden></form>
+    <div id="notice" role="alert" hidden></div>
     <main>
-      <h1>Example</h1>
-      <section id="session">
-        <h2>Session</h2>
-        <p><output id="session-id">No session is open.</output></p>
-      </section>
-      <section id="pointing">
-        <h2>Pointing</h2>
-        <p>
-          Ask Claude to point at <code>session</code> or <code>pointing</code>.
-        </p>
-      </section>
+      <div id="viewport">
+        <div id="list" role="listbox" tabindex="0"></div>
+        <div id="gutter" aria-hidden="true"></div>
+        <div id="spotlight"></div>
+        <p id="empty" hidden></p>
+      </div>
+      <aside id="detail" hidden></aside>
     </main>
+    <footer id="status" role="status"></footer>
+    <script src="/p5.min.js" vite-ignore></script>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

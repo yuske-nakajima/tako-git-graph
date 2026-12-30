@@ -1,5 +1,9 @@
 body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   margin: 0;
+  overflow: hidden;
   background: var(--tako-color-background);
   color: var(--tako-color-text);
   font-family: var(--tako-font-sans);
@@ -7,35 +11,155 @@ body {
   line-height: var(--tako-line-height-normal);
 }
 
-main {
-  display: grid;
-  gap: var(--tako-space-lg);
-  padding: var(--tako-space-lg);
-}
-
-h1,
-h2,
-p {
-  margin: 0;
-}
-
-h1 {
-  font-size: var(--tako-font-size-xl);
-}
-
-h2 {
-  font-size: var(--tako-font-size-md);
-}
-
-section {
-  padding: var(--tako-space-lg);
+:is(button, input, select, textarea) {
+  box-sizing: border-box;
+  min-height: 32px;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
-  background: var(--tako-color-surface);
+  border-radius: var(--tako-radius-sm);
+  background: var(--tako-color-background);
+  color: inherit;
+  font: inherit;
 }
 
-output,
-code {
-  font-family: var(--tako-font-mono);
+button {
+  min-width: 32px;
+  padding: 0 var(--tako-space-sm);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.primary {
+  border-color: var(--tako-color-brand);
+  background: var(--tako-color-brand);
+  color: var(--tako-color-on-brand);
+}
+
+:focus-visible {
+  outline: 2px solid var(--tako-color-brand);
+  outline-offset: -2px;
+}
+
+.hint {
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+#toolbar,
+#other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tako-space-xs);
+  padding: var(--tako-space-sm);
+  border-bottom: 1px solid var(--tako-color-border);
+}
+
+#toolbar > :is(select, input),
+#other input {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 0 var(--tako-space-sm);
+  text-overflow: ellipsis;
+}
+
+#toolbar > input {
+  flex-basis: 160px;
+}
+
+.group {
+  display: flex;
+  gap: var(--tako-space-xs);
+}
+
+#notice {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--tako-space-sm);
+  border-bottom: 1px solid var(--tako-color-border);
+  color: var(--tako-color-danger);
   overflow-wrap: anywhere;
+}
+
+main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+}
+
+#list {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+/* グラフの上の操作も、下の行に届かせる */
+#gutter {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--gutter);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#gutter canvas {
+  display: block;
+}
+
+#spotlight {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  left: 6px;
+  pointer-events: none;
+}
+
+#empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  padding: var(--tako-space-xl);
+  color: var(--tako-color-text-muted);
+  text-align: center;
+}
+
+#status {
+  padding: var(--tako-space-xs) var(--tako-space-sm);
+  border-top: 1px solid var(--tako-color-border);
+  color: var(--tako-color-text-muted);
+  font-size: var(--tako-font-size-sm);
+}
+
+:is(#other, #notice, #empty, #detail)[hidden] {
+  display: none;
+}
+
+@media (min-width: 840px) {
+  main {
+    flex-direction: row;
+  }
+}
+
+/* コピーのためだけに置く欄。表示しないと選べない。 */
+.copying {
+  position: fixed;
+  inset: 0 auto auto 0;
+  opacity: 0;
 }
