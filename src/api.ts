@@ -44,6 +44,12 @@ export interface ApiParts {
   watcher: Watcher;
 }
 
+const isDirectory = (place: string) =>
+  stat(place).then(
+    (found) => found.isDirectory(),
+    () => false,
+  );
+
 /** 画面が読む経路。返す値がなければ、返事はこの中で書いている。 */
 export function createApi({
   history,
@@ -70,14 +76,10 @@ export function createApi({
     place: string | null,
   ): Promise<RepositoryList> => {
     const known = session ? await places.session(session) : null;
-    const given = place && path.isAbsolute(place) ? place : null;
-    let directory = given ?? known;
-    let current = directory ? await open(directory).catch(() => null) : null;
-    // 消えた worktree などでは、覚えている場所を使う
-    if (!current && known && known !== directory) {
-      current = await open(known).catch(() => null);
-      if (current) directory = known;
-    }
+    // 相対パスと消えた worktree では、覚えている場所を使う
+    const given = place && path.isAbsolute(place) && (await isDirectory(place));
+    const directory = given ? place : known;
+    const current = directory ? await open(directory).catch(() => null) : null;
     const found = new Map<string, RepositoryInfo>();
     const add = (items: RepositoryInfo[]) => {
       for (const item of items)

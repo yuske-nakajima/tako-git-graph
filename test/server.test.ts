@@ -219,6 +219,12 @@ describe("tako が渡すセッションの場所", () => {
       current: before.path,
       directory: before.path,
     });
+    // 実在する場所は、リポジトリでなくてもそのまま使う
+    const parent = temporaryDirectory();
+    expect(await ask(parent)).toMatchObject({
+      current: null,
+      directory: parent,
+    });
     // 絶対パスでなければ、サーバーの作業ディレクトリから読んでしまう
     expect((await ask(".")).current).toBe(before.path);
   });

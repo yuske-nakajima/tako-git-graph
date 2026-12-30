@@ -26,8 +26,8 @@ export class Follower {
   started = false;
   readonly #app: App;
   #turn = 0;
-  /** 追従が最後に開いたときの app.openings。違えば、利用者か URL がほかの場所を選んでいる。 */
-  #openings: number | null = null;
+  /** 追従を始めたときの app.openings。 */
+  #since = 0;
 
   constructor(app: App) {
     this.#app = app;
@@ -42,28 +42,27 @@ export class Follower {
       return;
     app.session = { id, directory };
     if (!this.started) return;
-    if (same && app.openings !== this.#openings) await app.listRepositories();
+    if (same && (await app.hasChosen(this.#since)))
+      await app.listRepositories();
     else await this.follow();
   }
 
   async follow(): Promise<void> {
     const app = this.#app;
     const turn = ++this.#turn;
-    const { openings } = app;
-    this.#openings = openings;
-    const stale = () => turn !== this.#turn || app.openings !== openings;
+    const since = app.openings;
+    this.#since = since;
+    const isStale = async () =>
+      (await app.hasChosen(since)) || turn !== this.#turn;
     for (let count = 0; count <= RETRIES; count += 1) {
       await app.listRepositories();
-      if (stale()) return;
+      if (await isStale()) return;
       if (app.repositories.directory || !app.session.id) break;
       await wait(RETRY_MS);
-      if (stale()) return;
+      if (await isStale()) return;
     }
     const { current, repositories } = app.repositories;
     const place = current ?? repositories[0]?.path;
-    if (!place) return;
-    const opening = app.open(place, true);
-    this.#openings = app.openings;
-    await opening;
+    if (place) await app.follow(place);
   }
 }

@@ -103,8 +103,32 @@ export class App {
 
   /** 開こうとした回数。待っている間に、ほかの場所が選ばれたかを確かめる。 */
   openings = 0;
+  #chosen = 0;
+  #choosing: Promise<void> = Promise.resolve();
 
-  async open(place: string, replace = false): Promise<void> {
+  /** 利用者か URL が選んだリポジトリを開く。 */
+  open(place: string): Promise<void> {
+    this.#choosing = this.#open(place, false);
+    return this.#choosing;
+  }
+
+  /** セッションの場所にあるリポジトリを開く。 */
+  follow(place: string): Promise<void> {
+    return this.#open(place, true);
+  }
+
+  /** 利用者か URL が、openings が since を超えてから別のリポジトリに替えたか。開いている途中のものは、結果を待つ。 */
+  async hasChosen(since: number): Promise<boolean> {
+    let choosing: Promise<void>;
+    do {
+      choosing = this.#choosing;
+      // 失敗は、開いた側が知らせる
+      await choosing.catch(() => {});
+    } while (choosing !== this.#choosing);
+    return this.#chosen > since;
+  }
+
+  async #open(place: string, following: boolean): Promise<void> {
     const opening = ++this.openings;
     const { path } = await request<{ path: string }>(
       "/open",
@@ -126,7 +150,8 @@ export class App {
     this.#toolbar.filter = this.model.filter;
     this.show(false);
     this.#updates.watch(path);
-    this.locate(replace);
+    if (!following) this.#chosen = opening;
+    this.locate(following);
     await this.listRepositories();
   }
 

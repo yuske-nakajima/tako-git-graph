@@ -252,6 +252,31 @@ describe("セッションへの追従", () => {
     expect(app.repositories.current).toBe(mine);
   });
 
+  it("開けなかった場所と、開いているリポジトリの指し直しは、選んだことにしない", async () => {
+    const { app, receive } = await createFollower();
+    const [old, now] = [repository("old"), repository("now")];
+    const waiting = receive("session-1");
+    await expect(app.open(`${old}-missing`)).rejects.toThrow();
+    await receive("session-1", old);
+    expect(app.model.repository).toBe(old);
+    await waiting;
+    const next = receive("session-2");
+    await app.open(old);
+    await receive("session-2", now);
+    await next;
+    expect(app.model.repository).toBe(now);
+  });
+
+  it("開いている途中のリポジトリを、場所の知らせで取り消さない", async () => {
+    const { app, receive } = await createFollower();
+    const [mine, chosen] = [repository("mine"), repository("chosen")];
+    const waiting = receive("session-1");
+    const opening = app.open(chosen);
+    await receive("session-1", mine);
+    await Promise.all([opening, waiting]);
+    expect(app.model.repository).toBe(chosen);
+  });
+
   it("同じセッションの場所が届かなくなっても、わかっている場所を保つ", async () => {
     const { app, receive } = await createFollower();
     const place = repository("root");
