@@ -5,7 +5,7 @@ description: Use when the user wants to see git history as a graph in tako, asks
 
 # git-graph
 
-The pane shows every branch, remote branch, and tag of the repository in the session's working directory, with uncommitted changes on top.
+The pane shows every branch, remote branch, and tag of the repository in the session's working directory, with uncommitted changes on top. The user can narrow it to one branch or tag; pointing at a commit outside that branch shows every branch again.
 
 ## Read
 

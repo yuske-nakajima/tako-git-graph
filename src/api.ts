@@ -106,7 +106,11 @@ export function createApi({
           web: await readWeb(directory).catch(() => null),
         } satisfies OpenedRepository;
       case "/graph":
-        return history.start(repository, count("count", MAX_COUNT, PAGE_SIZE));
+        return history.start(
+          repository,
+          count("count", MAX_COUNT, PAGE_SIZE),
+          query("ref"),
+        );
       case "/commits":
         return history.more(
           directory,
@@ -117,7 +121,11 @@ export function createApi({
       case "/search":
         return searchCommits(
           directory,
-          { text: query("text") ?? "", path: query("path") ?? "" },
+          {
+            text: query("text") ?? "",
+            path: query("path") ?? "",
+            ref: query("ref"),
+          },
           MAX_FOUND,
           closed(response),
         );

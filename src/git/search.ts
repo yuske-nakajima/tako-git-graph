@@ -1,6 +1,6 @@
 import type { GraphCommit, SearchResult } from "../messages.js";
 import { FIELDS, format, LOG, toCommit } from "./commit-fields.js";
-import { listRefs, readHead, tipsOf } from "./refs.js";
+import { listRefs, rangeOf, readHead } from "./refs.js";
 import { runGit } from "./run.js";
 
 export const MAX_FOUND = 5000;
@@ -10,12 +10,14 @@ export interface Search {
   text?: string;
   /** 変えたファイルのパスに含まれる文字。 */
   path?: string;
+  /** 探すブランチかタグの refKey。省くか、その名前がなければ、すべてから探す。 */
+  ref?: string | null;
 }
 
-/** すべてのブランチから、条件に合うコミットを探す。 */
+/** 条件に合うコミットを探す。 */
 export async function searchCommits(
   directory: string,
-  { text = "", path: file = "" }: Search,
+  { text = "", path: file = "", ref = null }: Search,
   limit = MAX_FOUND,
   signal?: AbortSignal,
 ): Promise<SearchResult> {
@@ -23,7 +25,7 @@ export async function searchCommits(
     readHead(directory),
     listRefs(directory),
   ]);
-  const tips = tipsOf(head, refs);
+  const { tips } = rangeOf(head, refs, ref);
   if (tips.length === 0 && !signal?.aborted)
     return { commits: [], truncated: false };
   const wanted = text.trim().toLowerCase();

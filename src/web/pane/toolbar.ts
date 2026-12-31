@@ -16,7 +16,8 @@ export interface ToolbarHandlers {
   loadChoices: () => Promise<RepositoryChoice[]>;
   onRepository: (path: string) => void;
   onFilter: (filter: Filter) => void;
-  onJump: (id: string) => void;
+  /** 示すブランチかタグの refKey。すべてなら null。 */
+  onRef: (ref: string | null) => void;
   onHead: () => void;
   onZoom: (factor: number) => void;
 }
@@ -34,7 +35,7 @@ function searchInput(label: string): HTMLInputElement {
   return input;
 }
 
-/** リポジトリの切り替え、絞り込み、移動、拡大縮小。 */
+/** リポジトリの切り替え、ブランチの切り替え、絞り込み、拡大縮小。 */
 export class Toolbar {
   readonly #picker: Picker;
   readonly #refs: RefPicker;
@@ -47,7 +48,7 @@ export class Toolbar {
       load: handlers.loadChoices,
       onPick: handlers.onRepository,
     });
-    this.#refs = new RefPicker(handlers.onJump);
+    this.#refs = new RefPicker(handlers.onRef);
     const filter = () => {
       clearTimeout(this.#timer);
       this.#timer = setTimeout(() => handlers.onFilter(this.filter), TYPING_MS);
@@ -89,8 +90,15 @@ export class Toolbar {
     );
   }
 
-  /** @param head 今の位置。リポジトリを開いていなければ null */
-  setRefs(refs: readonly GraphRef[], head: Head | null): void {
-    this.#refs.set(refs, head);
+  /**
+   * @param head 今の位置。リポジトリを開いていなければ null
+   * @param shown 示しているブランチかタグの refKey。すべてなら null
+   */
+  setRefs(
+    refs: readonly GraphRef[],
+    head: Head | null,
+    shown: string | null,
+  ): void {
+    this.#refs.set(refs, head, shown);
   }
 }

@@ -347,6 +347,7 @@ describe("URL に書く場所", () => {
   it("書いた場所を読み戻す", () => {
     const location = {
       repository: "/work/a b&c",
+      ref: "branch:feat/a&b",
       commit: "c".repeat(40),
       from: null,
       text: "fix #1",
@@ -360,7 +361,11 @@ describe("URL に書く場所", () => {
       commit: null,
       from: null,
     });
-    expect(readLocation(null)).toMatchObject({ repository: null, text: "" });
+    expect(readLocation(null)).toMatchObject({
+      repository: null,
+      ref: null,
+      text: "",
+    });
   });
 });
 

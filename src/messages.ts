@@ -23,6 +23,10 @@ export interface GraphRef {
   commit: string;
 }
 
+/** 種類と名前を合わせた、重ならない印。URL にも書く。 */
+export const refKey = ({ kind, name }: Pick<GraphRef, "kind" | "name">) =>
+  `${kind}:${name}`;
+
 export interface Head {
   /** まだコミットがなければ null。 */
   commit: string | null;
@@ -41,7 +45,9 @@ export interface GraphStart extends GraphPage {
   snapshot: string;
   head: Head;
   refs: GraphRef[];
-  /** コミット前に変わっているファイルの数。 */
+  /** 履歴を示すブランチかタグの refKey。すべてなら null。 */
+  ref: string | null;
+  /** コミット前に変わっているファイルの数。今のブランチでないものを示すなら 0。 */
   changes: number;
   /** 途中から先の履歴を持たない clone か。 */
   shallow: boolean;

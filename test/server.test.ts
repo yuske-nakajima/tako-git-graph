@@ -175,6 +175,70 @@ describe("履歴", () => {
   });
 });
 
+describe("1 つのブランチの履歴", () => {
+  /** main に取り込んだ枝と、main から分かれた feat/ui があるリポジトリ。 */
+  function branched() {
+    const git = TestRepository.create();
+    const root = git.commit("root");
+    const side = git.commitTree("side", root);
+    const main = git.commitTree("merge", git.commit("next"), side);
+    git.git("reset", "--quiet", "--hard", main);
+    const ui = git.commitTree("ui", root);
+    git.git("update-ref", "refs/heads/feat/ui", ui);
+    git.git("update-ref", "refs/tags/feat/ui", root);
+    return { git, root, side, main, ui };
+  }
+  const idsOf = ({ body }: { body: { commits: { id: string }[] } }) =>
+    body.commits.map(({ id }) => id);
+
+  it("たどれるコミットだけを、最初のコミットまで返す", async () => {
+    const { get } = await start();
+    const { git, root, side, main, ui } = branched();
+    const repository = git.path;
+    const graph = await get("/graph", { repository, ref: "branch:main" });
+    expect(graph.body).toMatchObject({ ref: "branch:main", done: true });
+    expect(idsOf(graph)).toHaveLength(4);
+    expect(idsOf(graph)).toEqual(expect.arrayContaining([root, side, main]));
+    const { snapshot } = graph.body;
+    const position = await get("/position", { repository, snapshot, id: ui });
+    expect(position.body).toEqual({ position: null });
+    // 名前の同じタグと取り違えない
+    const other = { repository, ref: "branch:feat/ui" };
+    expect(idsOf(await get("/graph", other))).toEqual([ui, root]);
+    expect(
+      idsOf(await get("/graph", { repository, ref: "tag:feat/ui" })),
+    ).toEqual([root]);
+    expect(idsOf(await get("/search", { ...other, text: "e" }))).toEqual([
+      ui,
+      root,
+    ]);
+    expect(idsOf(await get("/search", { ...other, text: "merge" }))).toEqual(
+      [],
+    );
+  });
+
+  it("コミット前の変更は、今のブランチだけに数える", async () => {
+    const { get } = await start();
+    const { git } = branched();
+    git.write("new.txt", "1\n");
+    const changes = async (query: Record<string, string>) =>
+      (await get("/graph", { repository: git.path, ...query })).body.changes;
+    expect(await changes({})).toBe(1);
+    expect(await changes({ ref: "branch:main" })).toBe(1);
+    expect(await changes({ ref: "branch:feat/ui" })).toBe(0);
+  });
+
+  it("名前がなければ、すべてのブランチを返す", async () => {
+    const { get } = await start();
+    const { git, ui, main } = branched();
+    for (const ref of ["branch:none", "--all", ui]) {
+      const graph = await get("/graph", { repository: git.path, ref });
+      expect(graph.body.ref).toBeNull();
+      expect(idsOf(graph)).toEqual(expect.arrayContaining([ui, main]));
+    }
+  });
+});
+
 describe("リポジトリの一覧", () => {
   it("セッションの場所、直下、最近開いたものを挙げる", async () => {
     const { get, open, places } = await start();

@@ -1,6 +1,7 @@
 import { CHANGES_ID } from "../../messages.js";
 import { messages } from "../language.js";
 import type { App } from "./app.js";
+import { load } from "./view.js";
 
 /**
  * 押した行を選ぶ。
@@ -34,14 +35,14 @@ export async function loadAll(
 ): Promise<boolean> {
   const isShown = () => ids.every((id) => app.model.rows.indexOf(id) >= 0);
   for (let round = 0; round < 2 && !isShown(); round += 1)
-    for (const id of ids) if (!(await app.load(id))) return false;
+    for (const id of ids) if (!(await load(app, id))) return false;
   return isShown();
 }
 
 /** コミットを選び、画面の中央に出す。 */
 export async function go(app: App, id: string): Promise<boolean> {
   app.actions += 1;
-  if (!(await app.load(id))) {
+  if (!(await load(app, id))) {
     app.notice.show("failure", messages.notFound);
     return false;
   }

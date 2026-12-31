@@ -5,6 +5,7 @@ import {
   type GraphStart,
   type SearchResult,
 } from "../../messages.js";
+import { Rows } from "./commits.js";
 import { request } from "./request.js";
 
 export interface Filter {
@@ -12,8 +13,14 @@ export interface Filter {
   path: string;
 }
 
-/** コミット前の変更を、先頭の行として並べる。 */
-export const changesRow = (head: string | null): GraphCommit => ({
+/** 絞り込まない条件。 */
+export const ALL: Filter = { text: "", path: "" };
+
+export const isFiltering = ({ text, path }: Filter) =>
+  text !== "" || path !== "";
+
+/** コミット前の変更を表す行。 */
+const changesRow = (head: string | null): GraphCommit => ({
   id: CHANGES_ID,
   parents: head ? [head] : [],
   author: "",
@@ -22,10 +29,20 @@ export const changesRow = (head: string | null): GraphCommit => ({
   subject: "",
 });
 
+/** 画面に並べる行。コミット前の変更は、先頭に置く。 */
+export function rowsOf({ changes, head, commits }: GraphStart): Rows {
+  const rows = new Rows();
+  if (changes > 0) rows.append([changesRow(head.commit)]);
+  rows.append(commits);
+  return rows;
+}
+
+/** @param ref 示すブランチかタグの refKey。すべてなら null */
 export const readStart = (
   repository: string,
   count: number,
-): Promise<GraphStart> => request("/graph", { repository, count });
+  ref: string | null,
+): Promise<GraphStart> => request("/graph", { repository, count, ref });
 
 export const readPage = (
   repository: string,
@@ -58,8 +75,10 @@ export async function extendStart(
 export const findCommits = (
   repository: string,
   filter: Filter,
+  ref: string | null,
   init: RequestInit = {},
-): Promise<SearchResult> => request("/search", { repository, ...filter }, init);
+): Promise<SearchResult> =>
+  request("/search", { repository, ref, ...filter }, init);
 
 /** 履歴の先頭から数えた位置。なければ null。 */
 export async function findPosition(
@@ -73,4 +92,15 @@ export async function findPosition(
     id,
   });
   return position;
+}
+
+/** 読み始めた履歴に、コミットか、コミット前の変更があるか。 */
+export async function hasCommit(
+  repository: string,
+  { snapshot, changes, commits }: GraphStart,
+  id: string,
+): Promise<boolean> {
+  if (id === CHANGES_ID) return changes > 0;
+  if (commits.some((commit) => commit.id === id)) return true;
+  return (await findPosition(repository, snapshot, id)) !== null;
 }

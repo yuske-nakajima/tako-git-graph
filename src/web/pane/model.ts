@@ -1,77 +1,66 @@
-import {
-  CHANGES_ID,
-  type GraphStart,
-  type SearchResult,
-} from "../../messages.js";
+import { CHANGES_ID, type SearchResult } from "../../messages.js";
 import { Rows } from "./commits.js";
+import { Finder } from "./finder.js";
 import {
-  changesRow,
+  ALL,
   extendStart,
   type Filter,
   findCommits,
   findPosition,
-  readPage,
+  hasCommit,
+  isFiltering,
   readStart,
 } from "./history.js";
+import { type Info, infoOf, Log } from "./log.js";
 import { codeOf } from "./request.js";
 
 const PAGE = 2000;
 /** 探したコミットの下に、余分に読む数。 */
 const EXTRA = 200;
 
-type Info = Omit<GraphStart, "commits" | "done">;
-
 /** 開いているリポジトリの履歴。古い返事は、新しい表示に混ぜない。 */
 export class Model {
   repository: string | null = null;
-  info: Info | null = null;
   rows = new Rows();
-  filter: Filter = { text: "", path: "" };
+  filter = ALL;
   truncated = false;
-  #done = true;
-  #all = new Rows();
-  #loading: Promise<void> | null = null;
+  /** 絞り込む前の、すべての履歴。 */
+  #log: Log | null = null;
   #turn = 0;
   /** 読み込み中の open の番。 */
   #opening = 0;
-  #searching = new AbortController();
+  readonly #finder = new Finder();
+  /** 切り替えを待っているブランチかタグ。 */
+  #next: { ref: string | null } | null = null;
+
+  get info(): Info | null {
+    return this.#log?.info ?? null;
+  }
+
+  /** 示しているブランチかタグの refKey。すべてなら null。 */
+  get ref(): string | null {
+    return this.info?.ref ?? null;
+  }
 
   get filtering(): boolean {
-    return this.filter.text !== "" || this.filter.path !== "";
+    return isFiltering(this.filter);
   }
 
   get done(): boolean {
-    return this.filtering || this.#done;
-  }
-
-  /** 読み込んだコミットの数。コミット前の変更は数えない。 */
-  get #loaded(): number {
-    const { commits } = this.#all;
-    return commits.length - (commits[0]?.id === CHANGES_ID ? 1 : 0);
-  }
-
-  #start({ commits, done, ...info }: GraphStart): void {
-    this.info = info;
-    this.#done = done;
-    this.#all = new Rows();
-    if (info.changes > 0) this.#all.append([changesRow(info.head.commit)]);
-    this.#all.append(commits);
-    this.#loading = null;
+    return this.filtering || (this.#log?.done ?? true);
   }
 
   /** @returns 読んでいる間に別の表示へ移ったら false */
   async open(repository: string): Promise<boolean> {
     const turn = ++this.#turn;
     this.#opening = turn;
-    this.#searching.abort();
-    const start = await readStart(repository, PAGE);
+    this.#finder.stop();
+    const start = await readStart(repository, PAGE, null);
     if (turn !== this.#turn) return false;
     this.#turn += 1;
     this.repository = repository;
-    this.filter = { text: "", path: "" };
-    this.truncated = false;
-    this.#start(start);
-    this.rows = this.#all;
+    this.#log = new Log(repository, start);
+    this.#show(ALL, null);
     return true;
   }
 
@@ -82,108 +71,116 @@ export class Model {
 
   /** リポジトリの今の状態に合わせる。履歴が同じなら、コミットは読み直さない。 */
   async refresh(): Promise<boolean> {
-    const { repository, info } = this;
-    if (!repository || !info) return false;
+    const { repository } = this;
+    const log = this.#log;
+    if (!repository || !log) return false;
+    const { info } = log;
     const turn = this.#turn;
-    const now = await readStart(repository, 0);
+    const now = await readStart(repository, 0, info.ref);
     const same =
       now.snapshot === info.snapshot &&
       now.head.commit === info.head.commit &&
       now.changes > 0 === info.changes > 0;
     const start = same
       ? null
-      : await readStart(repository, Math.max(PAGE, this.#loaded));
+      : await readStart(repository, Math.max(PAGE, log.count), info.ref);
     const found =
       !same && this.filtering
-        ? await findCommits(repository, this.filter)
+        ? await findCommits(repository, this.filter, info.ref)
         : null;
     // 待つ間に、古い並びのほうで先まで読み足していることがある
     if (start && turn === this.#turn)
-      await extendStart(repository, start, () => this.#loaded);
+      await extendStart(repository, start, () => log.count);
     // 読んでいる間に始まった表示に合わせて、読み直す
     if (turn !== this.#turn)
       return repository === this.repository && this.refresh();
     if (start) {
-      this.#start(start);
-      if (!this.filtering) this.rows = this.#all;
-      else if (found) this.#show(found);
-    } else {
-      const { commits: _, done: __, ...rest } = now;
-      this.info = rest;
-    }
+      this.#log = new Log(repository, start);
+      if (found || !this.filtering) this.#show(this.filter, found);
+    } else log.info = infoOf(now);
     return true;
   }
 
   async loadMore(count = PAGE): Promise<void> {
-    if (this.#loading) return this.#loading;
-    const { repository, info } = this;
-    if (this.#done || !repository || !info) return;
-    const rows = this.#all;
-    const loading = (async () => {
-      try {
-        const page = await readPage(
-          repository,
-          info.snapshot,
-          this.#loaded,
-          count,
-        );
-        if (rows !== this.#all) return;
-        rows.append(page.commits);
-        this.#done = page.done;
-      } catch (error) {
-        // サーバーが起動し直すと、並びの印を忘れている
-        if (codeOf(error) !== "stale") throw error;
-        await this.refresh();
-      } finally {
-        if (rows === this.#all) this.#loading = null;
-      }
-    })();
-    this.#loading = loading;
-    return loading;
+    try {
+      await this.#log?.more(count);
+    } catch (error) {
+      // サーバーが起動し直すと、並びの印を忘れている
+      if (codeOf(error) !== "stale") throw error;
+      await this.refresh();
+    }
   }
 
-  #show({ commits, truncated }: SearchResult): void {
+  /** @param found 条件に合うコミット。絞り込まなければ null */
+  #show(filter: Filter, found: SearchResult | null): void {
+    this.filter = filter;
+    this.truncated = found?.truncated ?? false;
+    this.rows = this.#log?.rows ?? new Rows();
+    if (!found) return;
     this.rows = new Rows();
-    this.rows.append(commits);
-    this.truncated = truncated;
+    this.rows.append(found.commits);
+  }
+
+  #begin(): number {
+    this.#finder.restart();
+    return ++this.#turn;
+  }
+
+  /**
+   * 1 つのブランチかタグの履歴に切り替える。null なら、すべてを示す。
+   * @param id 切り替えた先にこのコミットがなければ、切り替えない
+   * @returns 切り替えなかったら false
+   */
+  async show(
+    ref: string | null,
+    filter: Filter,
+    id?: string,
+  ): Promise<boolean> {
+    const { repository } = this;
+    if (!repository) return false;
+    const turn = this.#begin();
+    const next = id === undefined ? { ref } : null;
+    this.#next = next;
+    try {
+      const start = await readStart(repository, PAGE, ref);
+      if (id !== undefined && !(await hasCommit(repository, start, id)))
+        return false;
+      if (turn !== this.#turn) return false;
+      const found = await this.#finder.find(repository, filter, start.ref);
+      if (found === undefined || turn !== this.#turn) return false;
+      this.#turn += 1;
+      this.#log = new Log(repository, start);
+      this.#show(filter, found);
+      return true;
+    } finally {
+      if (this.#next === next) this.#next = null;
+    }
   }
 
   /** 条件に合うコミットだけにする。空の条件なら、すべてに戻す。 */
   async search(filter: Filter): Promise<boolean> {
     if (!this.repository) return false;
-    const turn = ++this.#turn;
-    // 使わない検索を残すと、サーバーへの接続を使い切る
-    this.#searching.abort();
-    this.#searching = new AbortController();
-    const { signal } = this.#searching;
-    if (filter.text === "" && filter.path === "") {
-      this.filter = filter;
-      this.truncated = false;
-      this.rows = this.#all;
-      return true;
-    }
-    const found = await findCommits(this.repository, filter, { signal }).catch(
-      (error) => {
-        if (signal.aborted) return null;
-        throw error;
-      },
-    );
-    if (!found || turn !== this.#turn) return false;
+    if (this.#next) return this.show(this.#next.ref, filter);
+    const turn = this.#begin();
+    const found = await this.#finder.find(this.repository, filter, this.ref);
+    if (found === undefined || turn !== this.#turn) return false;
     this.#turn += 1;
-    this.filter = filter;
-    this.#show(found);
+    this.#show(filter, found);
     return true;
   }
 
   /** 絞り込んでいても、すべての履歴の中で a が b より古いか。読んでいないものは新しいとみなす。 */
   isOlder(a: string, b: string): boolean {
-    return this.#all.indexOf(a) > this.#all.indexOf(b);
+    const rows = this.#log?.rows ?? this.rows;
+    return rows.indexOf(a) > rows.indexOf(b);
   }
 
   /** コミットのあるところまで、すべての履歴を読む。 */
   async loadUntil(id: string): Promise<boolean> {
-    if (this.#all.indexOf(id) >= 0) return true;
-    if (this.#done || !this.info || id === CHANGES_ID) return false;
+    const isRead = () => (this.#log?.rows.indexOf(id) ?? -1) >= 0;
+    const isDone = () => this.#log?.done ?? true;
+    if (isRead()) return true;
+    if (isDone() || id === CHANGES_ID) return false;
     const find = () => findPosition(this.repository, this.info?.snapshot, id);
     const position = await find().catch(async (error) => {
       if (codeOf(error) !== "stale") throw error;
@@ -191,10 +188,10 @@ export class Model {
       return find();
     });
     if (position === null) return false;
-    // 先に始まっていた読み込みが終わってから、足りない分を読む
-    await this.#loading;
-    while (this.#all.indexOf(id) < 0 && !this.#done)
-      await this.loadMore(Math.max(PAGE, position - this.#loaded + EXTRA));
-    return this.#all.indexOf(id) >= 0;
+    while (!isRead() && !isDone()) {
+      const count = this.#log?.count ?? 0;
+      await this.loadMore(Math.max(PAGE, position - count + EXTRA));
+    }
+    return isRead();
   }
 }
