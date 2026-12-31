@@ -82,8 +82,8 @@ export const findCommits = (
 
 /** 履歴の先頭から数えた位置。なければ null。 */
 export async function findPosition(
-  repository: string | null,
-  snapshot: string | undefined,
+  repository: string,
+  snapshot: string,
   id: string,
 ): Promise<number | null> {
   const { position } = await request<{ position: number | null }>("/position", {
@@ -94,13 +94,16 @@ export async function findPosition(
   return position;
 }
 
-/** 読み始めた履歴に、コミットか、コミット前の変更があるか。 */
-export async function hasCommit(
+/** 読み始めた履歴に、コミットとコミット前の変更が、すべてあるか。 */
+export async function hasCommits(
   repository: string,
   { snapshot, changes, commits }: GraphStart,
-  id: string,
+  ids: readonly string[],
 ): Promise<boolean> {
-  if (id === CHANGES_ID) return changes > 0;
-  if (commits.some((commit) => commit.id === id)) return true;
-  return (await findPosition(repository, snapshot, id)) !== null;
+  const has = async (id: string) =>
+    id === CHANGES_ID
+      ? changes > 0
+      : commits.some((commit) => commit.id === id) ||
+        (await findPosition(repository, snapshot, id)) !== null;
+  return (await Promise.all(ids.map(has))).every(Boolean);
 }

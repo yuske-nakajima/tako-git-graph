@@ -14,8 +14,8 @@ import type { App } from "../src/web/pane/app.js";
 import { listenKeys } from "../src/web/pane/keys.js";
 import { writeLocation } from "../src/web/pane/location.js";
 import { createRestore } from "../src/web/pane/restore.js";
-import { go, loadAll, pick } from "../src/web/pane/travel.js";
-import { filterBy, pickRef } from "../src/web/pane/view.js";
+import { go, pick } from "../src/web/pane/travel.js";
+import { filterBy, loadAll, pickRef } from "../src/web/pane/view.js";
 import { TestRepository, temporaryDirectory } from "./repository.js";
 
 const HTML = readFileSync(
@@ -1203,5 +1203,105 @@ describe("1 つのブランチのグラフ", () => {
     app.select(null);
     await createRestore(app)(place);
     expect(app.location).toMatchObject({ ref: null, commit: CHANGES_ID });
+  });
+
+  const pointTo = async (app: App, target: object) => {
+    const { point } = await import("../src/web/pane/point.js");
+    return point(app, {
+      kind: "navigate",
+      target: JSON.stringify(target),
+      style: "pulse",
+      message: null,
+    } as Parameters<typeof point>[1]);
+  };
+
+  it("切り替えを待つ間に増えたコミットを、取りこぼさない", async () => {
+    const { app, git, ui, ids } = await openBranched();
+    const release = holdUntil((route) => route.startsWith("/search"));
+    input(0).value = "ui";
+    const picking = pickRef(app, UI);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const next = git.commitTree("more ui", ui);
+    git.git("update-ref", "refs/heads/feat/ui", next);
+    await app.model.refresh();
+    release();
+    await picking;
+    expect(ids()).toEqual([next, ui]);
+    await filterBy(app, { text: "", path: "" });
+    expect(ids()[0]).toBe(next);
+  });
+
+  it("切り替えを待つ間に、見えているコミットへ移っても取り消されない", async () => {
+    const { app, main } = await openBranched();
+    const release = holdUntil((route) => route.startsWith("/graph"));
+    const picking = pickRef(app, UI);
+    expect(await go(app, main)).toBe(true);
+    release();
+    await picking;
+    expect(app.location).toMatchObject({ ref: null, commit: main });
+  });
+
+  it("切り替えを待つ間に URL の場所へ戻っても、取り消されない", async () => {
+    const { app, root } = await openBranched();
+    await pickRef(app, UI);
+    await pick(app, root, false);
+    const place = writeLocation(app.location);
+    app.select(null);
+    const release = holdUntil(
+      (route) => route.startsWith("/graph") && route.includes("main"),
+    );
+    const picking = pickRef(app, "branch:main");
+    await createRestore(app)(place);
+    release();
+    await picking;
+    expect(writeLocation(app.location)).toBe(place);
+  });
+
+  it("別のリポジトリで見つからなければ、見ていたブランチに戻す", async () => {
+    const { app, git, ids, ui } = await openBranched();
+    const other = TestRepository.create();
+    other.commit("other");
+    await filterBy(app, { text: "ui", path: "" });
+    await pickRef(app, UI);
+    const target = { repository: other.path, branch: "none" };
+    expect(await pointTo(app, target)).toBe(false);
+    expect(app.model.repository).toBe(git.path);
+    expect(ids()).toEqual([ui]);
+    expect(app.location).toMatchObject({ ref: UI, text: "ui" });
+  });
+
+  it("範囲の片方がなければ、見ているブランチと絞り込みを変えない", async () => {
+    const { app, git, main, ui } = await openBranched();
+    const lost = git.commitTree("lost", ui);
+    await pickRef(app, UI);
+    await filterBy(app, { text: "ui", path: "" });
+    expect(await pointTo(app, { commit: main, from: lost })).toBe(false);
+    expect(app.location).toMatchObject({ ref: UI, text: "ui" });
+    expect(await pointTo(app, { commit: main, from: ui })).toBe(true);
+    expect(app.location).toMatchObject({ ref: null, commit: main, from: ui });
+  });
+
+  it("絞り込んだまま切り替えても、範囲の新旧を取り違えない", async () => {
+    const { app, ids } = await openMany(100);
+    const [recent, old] = [ids[150] as string, ids[2500] as string];
+    expect(await loadAll(app, [recent, old])).toBe(true);
+    await filterBy(app, { text: "commit-", path: "" });
+    app.select({ id: recent, from: old });
+    await pickRef(app, null);
+    expect(app.model.filtering).toBe(true);
+    expect(app.model.isOlder(old, recent)).toBe(true);
+  });
+
+  it("切り替えを取り消したら、待つ間に打った条件を欄に残さない", async () => {
+    const { app, main, ids } = await openBranched();
+    const release = holdUntil((route) => route.startsWith("/graph"));
+    const picking = pickRef(app, UI);
+    input(0).value = "ui";
+    const filtering = filterBy(app, { text: "ui", path: "" }, true);
+    expect(await go(app, main)).toBe(true);
+    release();
+    await Promise.all([picking, filtering]);
+    expect(ids()).toHaveLength(3);
+    expect(input(0).value).toBe("");
   });
 });

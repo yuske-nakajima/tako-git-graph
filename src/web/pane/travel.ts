@@ -1,7 +1,7 @@
 import { CHANGES_ID } from "../../messages.js";
 import { messages } from "../language.js";
 import type { App } from "./app.js";
-import { load } from "./view.js";
+import { loadAll } from "./view.js";
 
 /**
  * 押した行を選ぶ。
@@ -28,22 +28,11 @@ export async function pick(
   await app.graph.reveal(id);
 }
 
-/** すべてを同じ一覧に並べる。途中で絞り込みが外れたら、先に読んだものも読み直す。 */
-export async function loadAll(
-  app: App,
-  ids: readonly string[],
-): Promise<boolean> {
-  const isShown = () => ids.every((id) => app.model.rows.indexOf(id) >= 0);
-  for (let round = 0; round < 2 && !isShown(); round += 1)
-    for (const id of ids) if (!(await load(app, id))) return false;
-  return isShown();
-}
-
 /** コミットを選び、画面の中央に出す。 */
 export async function go(app: App, id: string): Promise<boolean> {
   app.actions += 1;
   const { switches } = app.model;
-  if (!(await load(app, id))) {
+  if (!(await loadAll(app, [id]))) {
     // 移る途中で別のグラフを選んだなら、見つからないことを知らせない
     if (switches !== app.model.switches) return false;
     app.notice.show("failure", messages.notFound);

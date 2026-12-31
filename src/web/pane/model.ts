@@ -1,4 +1,4 @@
-import { CHANGES_ID, type SearchResult } from "../../messages.js";
+import type { SearchResult } from "../../messages.js";
 import { Rows } from "./commits.js";
 import { Finder } from "./finder.js";
 import {
@@ -6,16 +6,12 @@ import {
   extendStart,
   type Filter,
   findCommits,
-  findPosition,
-  hasCommit,
+  hasCommits,
   isFiltering,
   readStart,
 } from "./history.js";
 import { type Info, infoOf, Log, PAGE } from "./log.js";
 import { codeOf } from "./request.js";
-
-/** 探したコミットの下に、余分に読む数。 */
-const EXTRA = 200;
 
 /** 開いているリポジトリの履歴。古い返事は、新しい表示に混ぜない。 */
 export class Model {
@@ -120,7 +116,7 @@ export class Model {
    * @returns 読んでいる間に別の表示へ移ったら false
    */
   async show(ref: string | null, filter: Filter): Promise<boolean> {
-    const { repository } = this;
+    const { repository, info } = this;
     if (!repository) return false;
     const turn = this.#begin();
     this.switches += 1;
@@ -131,6 +127,8 @@ export class Model {
       if (turn !== this.#turn) return false;
       const found = await this.#finder.find(repository, filter, start.ref);
       if (found === undefined || turn !== this.#turn) return false;
+      // 待つ間に届いた更新は、もう届かない
+      if (info !== this.info) return this.show(ref, filter);
       this.#turn += 1;
       this.#log = new Log(repository, start);
       this.#show(filter, found);
@@ -140,14 +138,23 @@ export class Model {
     }
   }
 
-  /** コミットがどこかのブランチにあれば、絞り込みを外して、すべてを示す。 */
-  async showAll(id: string): Promise<boolean> {
-    const { repository, switches } = this;
+  /** @returns 待っているブランチの切り替えをやめたか */
+  cancelShow(): boolean {
+    if (!this.#next) return false;
+    this.#begin();
+    return true;
+  }
+
+  /** どのコミットもどこかのブランチにあれば、絞り込みを外して、すべてを示す。 */
+  async showAll(ids: readonly string[]): Promise<boolean> {
+    const { repository, switches, info } = this;
     if (!repository) return false;
     const start = await readStart(repository, PAGE, null);
     // 見つかるまでは、途中の検索や切り替えを止めない
-    if (!(await hasCommit(repository, start, id)) || switches !== this.switches)
-      return false;
+    const isFound = await hasCommits(repository, start, ids);
+    if (switches !== this.switches) return false;
+    if (info !== this.info) return this.showAll(ids);
+    if (!isFound) return false;
     this.#log = new Log(repository, start);
     this.clearFilter();
     return true;
@@ -179,22 +186,14 @@ export class Model {
 
   /** コミットのあるところまで、すべての履歴を読む。 */
   async loadUntil(id: string): Promise<boolean> {
-    const { switches } = this;
-    const isRead = () => (this.#log?.rows.indexOf(id) ?? -1) >= 0;
-    const isDone = () => this.#log?.done ?? true;
-    if (isRead()) return true;
-    if (isDone() || id === CHANGES_ID) return false;
-    const find = () => findPosition(this.repository, this.info?.snapshot, id);
-    const position = await find().catch(async (error) => {
+    const log = this.#log;
+    if (!log) return false;
+    const found = await log.until(id).catch(async (error) => {
       if (codeOf(error) !== "stale") throw error;
       await this.refresh();
-      return find();
+      return this.#log?.until(id) ?? false;
     });
-    if (position === null) return false;
-    while (!isRead() && !isDone() && switches === this.switches) {
-      const rest = position - (this.#log?.count ?? 0);
-      await this.loadMore(Math.max(PAGE, rest + EXTRA));
-    }
-    return isRead();
+    // 読んでいる間に、更新か切り替えで並びが替わった
+    return log === this.#log ? found : this.loadUntil(id);
   }
 }

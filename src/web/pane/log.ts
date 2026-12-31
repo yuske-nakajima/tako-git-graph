@@ -1,9 +1,12 @@
 import { CHANGES_ID, type GraphStart } from "../../messages.js";
 import type { Rows } from "./commits.js";
-import { readPage, readStart, rowsOf } from "./history.js";
+import { findPosition, readPage, readStart, rowsOf } from "./history.js";
 
 /** 1 度に読むコミットの数。 */
 export const PAGE = 2000;
+
+/** 探したコミットの下に、余分に読む数。 */
+const EXTRA = 200;
 
 export type Info = Omit<GraphStart, "commits" | "done">;
 
@@ -49,6 +52,18 @@ export class Log {
       ? null
       : await readStart(repository, Math.max(PAGE, this.count), info.ref);
     return { now, start };
+  }
+
+  /** コミットのあるところまで読む。 */
+  async until(id: string): Promise<boolean> {
+    const isRead = () => this.rows.indexOf(id) >= 0;
+    if (isRead() || this.done || id === CHANGES_ID) return isRead();
+    const { repository, info } = this;
+    const position = await findPosition(repository, info.snapshot, id);
+    if (position === null) return false;
+    while (!isRead() && !this.done)
+      await this.more(Math.max(PAGE, position - this.count + EXTRA));
+    return isRead();
   }
 
   /** 続きを読む。読んでいる途中なら、それが終わるのを待つ。 */

@@ -7,11 +7,11 @@ export async function showSelected(app: App): Promise<void> {
   const { selection } = graph;
   if (!selection) return;
   const { id, from } = selection;
-  if (!model.filtering) {
-    for (const end of from ? [id, from] : [id]) await model.loadUntil(end);
-    graph.extended();
-    app.showStatus();
-  }
+  // 絞り込んでいても、範囲の新旧は、すべての履歴の中で比べる
+  const ends = from ? [id, from] : model.filtering ? [] : [id];
+  for (const end of ends) await model.loadUntil(end);
+  graph.extended();
+  app.showStatus();
   if (selection === graph.selection) await graph.reveal(id, { center: true });
 }
 
@@ -71,27 +71,45 @@ export async function showRef(
   await showSwitched(app, before);
 }
 
-/** 絞り込みや見ているブランチの外にあるか、まだ読んでいないコミットも並べる。 */
-export async function load(app: App, id: string): Promise<boolean> {
+/** 待っているブランチの切り替えをやめ、上の欄を、出しているグラフに合わせる。 */
+export function cancelShow({ model, toolbar }: App): void {
+  if (model.cancelShow()) toolbar.filter = model.filter;
+}
+
+/**
+ * すべてのコミットを同じ一覧に並べる。
+ * 絞り込みと見ているブランチは、その外にあるときだけ外す。1 つでもなければ、変えない。
+ */
+export async function loadAll(
+  app: App,
+  ids: readonly string[],
+): Promise<boolean> {
   const { model } = app;
-  if (model.rows.indexOf(id) >= 0) return true;
+  cancelShow(app);
+  const isShown = () => ids.every((id) => model.rows.indexOf(id) >= 0);
+  if (isShown()) return true;
   const { switches } = model;
   const isSwitched = () => model.switches !== switches;
-  let isFound = await model.loadUntil(id);
+  const read = async () => {
+    for (const id of ids) if (!(await model.loadUntil(id))) return false;
+    return true;
+  };
+  let isFound = await read();
   // 見ているブランチに増えたばかりのコミットを、外にあるとみなさない
   if (!isFound && model.ref !== null && !isSwitched()) {
     if (await model.refresh()) app.show(true);
-    isFound = await model.loadUntil(id);
+    isFound = await read();
   }
-  if (isSwitched()) return model.rows.indexOf(id) >= 0;
-  const isOutside = !isFound && model.ref !== null && (await model.showAll(id));
-  if (isOutside || (isFound && model.filtering)) {
+  if (isSwitched()) return isShown();
+  const isOutside =
+    !isFound && model.ref !== null && (await model.showAll(ids));
+  if (isOutside || (isFound && !isShown())) {
     if (model.filtering) model.clearFilter();
     app.toolbar.filter = model.filter;
     app.show(false);
   }
-  if (isOutside) isFound = await model.loadUntil(id);
+  if (isOutside) await read();
   app.graph.extended();
   app.showStatus();
-  return isFound;
+  return isShown();
 }

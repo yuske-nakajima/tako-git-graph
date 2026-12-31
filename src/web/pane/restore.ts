@@ -2,8 +2,7 @@ import { CHANGES_ID } from "../../messages.js";
 import { messages } from "../language.js";
 import type { App } from "./app.js";
 import { readLocation } from "./location.js";
-import { loadAll } from "./travel.js";
-import { showRef } from "./view.js";
+import { cancelShow, loadAll, showRef } from "./view.js";
 
 /** 選ぶコミットがあるか。絞り込みの外にあっても、絞り込みは外さない。 */
 async function hasCommits(app: App, ids: string[]): Promise<boolean> {
@@ -22,6 +21,7 @@ async function openLocation(
 ): Promise<void> {
   const { repository, ref, commit, from, ...filter } = readLocation(text);
   const { actions } = app;
+  cancelShow(app);
   if (repository) {
     if (!app.repositories.repositories.some((r) => r.path === repository)) {
       app.notice.show("place", `${messages.unlisted} ${repository}`);
