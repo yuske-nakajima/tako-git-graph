@@ -11,10 +11,9 @@ import {
   isFiltering,
   readStart,
 } from "./history.js";
-import { hasSameRows, type Info, infoOf, Log } from "./log.js";
+import { type Info, infoOf, Log, PAGE } from "./log.js";
 import { codeOf } from "./request.js";
 
-const PAGE = 2000;
 /** 探したコミットの下に、余分に読む数。 */
 const EXTRA = 200;
 
@@ -59,10 +58,9 @@ export class Model {
     this.#opening = turn;
     const start = await readStart(repository, PAGE, null);
     if (turn !== this.#turn) return false;
-    this.#turn += 1;
     this.repository = repository;
     this.#log = new Log(repository, start);
-    this.#show(ALL, null);
+    this.clearFilter();
     return true;
   }
 
@@ -77,10 +75,7 @@ export class Model {
     const log = this.#log;
     if (!repository || !info || !log) return false;
     const turn = this.#turn;
-    const now = await readStart(repository, 0, info.ref);
-    const start = hasSameRows(now, info)
-      ? null
-      : await readStart(repository, Math.max(PAGE, log.count), info.ref);
+    const { now, start } = await log.readAgain();
     const found =
       start && this.filtering
         ? await findCommits(repository, this.filter, info.ref)
@@ -147,17 +142,21 @@ export class Model {
 
   /** コミットがどこかのブランチにあれば、絞り込みを外して、すべてを示す。 */
   async showAll(id: string): Promise<boolean> {
-    const { repository } = this;
+    const { repository, switches } = this;
     if (!repository) return false;
-    const turn = this.#turn;
     const start = await readStart(repository, PAGE, null);
     // 見つかるまでは、途中の検索や切り替えを止めない
-    if (!(await hasCommit(repository, start, id)) || turn !== this.#turn)
+    if (!(await hasCommit(repository, start, id)) || switches !== this.switches)
       return false;
-    this.#begin();
     this.#log = new Log(repository, start);
-    this.#show(ALL, null);
+    this.clearFilter();
     return true;
+  }
+
+  /** 絞り込みを外す。途中の検索と切り替えはやめる。 */
+  clearFilter(): void {
+    this.#begin();
+    this.#show(ALL, null);
   }
 
   /** 条件に合うコミットだけにする。空の条件なら、すべてに戻す。 */
@@ -180,6 +179,7 @@ export class Model {
 
   /** コミットのあるところまで、すべての履歴を読む。 */
   async loadUntil(id: string): Promise<boolean> {
+    const { switches } = this;
     const isRead = () => (this.#log?.rows.indexOf(id) ?? -1) >= 0;
     const isDone = () => this.#log?.done ?? true;
     if (isRead()) return true;
@@ -191,7 +191,7 @@ export class Model {
       return find();
     });
     if (position === null) return false;
-    while (!isRead() && !isDone()) {
+    while (!isRead() && !isDone() && switches === this.switches) {
       const rest = position - (this.#log?.count ?? 0);
       await this.loadMore(Math.max(PAGE, rest + EXTRA));
     }

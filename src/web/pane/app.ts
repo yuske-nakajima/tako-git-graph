@@ -20,6 +20,7 @@ import { emptyText, statusText } from "./status.js";
 import type { Toolbar } from "./toolbar.js";
 import { go, pick } from "./travel.js";
 import { Updates } from "./updates.js";
+import { showSelected } from "./view.js";
 
 /** グラフ、詳細、上の欄をつなぐ。 */
 export class App {
@@ -45,7 +46,10 @@ export class App {
       this.notice.clear("failure");
       this.show(true);
       // 示していたブランチが消えると、すべてに戻る
-      if (ref !== this.model.ref) this.locate(true);
+      if (ref !== this.model.ref) {
+        this.locate(true);
+        await showSelected(this);
+      }
       if (this.graph.selection?.id === CHANGES_ID) this.#showDetail();
     },
     onError: (error) => this.fail(error),

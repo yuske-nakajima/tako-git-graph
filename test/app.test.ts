@@ -1087,4 +1087,121 @@ describe("1 つのブランチのグラフ", () => {
       expect(notice().hidden).toBe(true);
     }
   });
+
+  /** たくさんのコミットのうち、at 番目を先端にした feat/ui を持つリポジトリ。 */
+  async function openMany(at: number) {
+    const app = await createApp();
+    const { git, ids } = manyCommits(2600);
+    git.git("update-ref", "refs/heads/feat/ui", ids[at] as string);
+    await app.open(git.path);
+    await pickRef(app, UI);
+    return { app, git, ids: ids as [string, ...string[]] };
+  }
+
+  it("すべてに戻しても、選んでいた範囲の両端を並べる", async () => {
+    const { app, ids } = await openMany(100);
+    const [recent, old] = [ids[150] as string, ids[2500] as string];
+    expect(await loadAll(app, [recent, old])).toBe(true);
+    app.select({ id: recent, from: old });
+    await pickRef(app, null);
+    expect(app.model.rows.indexOf(old)).toBe(2500);
+    expect(app.model.isOlder(old, recent)).toBe(true);
+  });
+
+  it("見ているブランチが消えても、選んでいた古いコミットを見せる", async () => {
+    const { app, git, ids } = await openMany(2500);
+    const old = ids[2500] as string;
+    await pick(app, old, false);
+    git.git("update-ref", "-d", "refs/heads/feat/ui");
+    app.refresh();
+    await expect.poll(() => app.model.rows.indexOf(old)).toBe(2500);
+    await expect
+      .poll(() => app.graph.camera.visible().first)
+      .toBeGreaterThan(2400);
+  });
+
+  it("外のコミットへ移る途中で失敗しても、欄と中身を食い違わせない", async () => {
+    const app = await createApp();
+    const { git, ids } = manyCommits(2600);
+    git.git("update-ref", "refs/heads/feat/ui", git.commitTree("side"));
+    await app.open(git.path);
+    await pickRef(app, UI);
+    let count = 0;
+    hold = (route) => {
+      if (route.startsWith("/position") && ++count === 2)
+        throw new Error("down");
+      return undefined;
+    };
+    await expect(go(app, ids[2500] as string)).rejects.toThrow("down");
+    expect(app.model.ref).toBeNull();
+    expect(buttonText()).toBe("All branches");
+  });
+
+  it("移る途中で絞り込みが終わっても、外のコミットへ移る", async () => {
+    const { app, main } = await openBranched();
+    await pickRef(app, UI);
+    const releases = new Map<string, () => void>();
+    hold = (route) => {
+      const name = ["/search", "count=2000"].find((part) =>
+        route.includes(part),
+      );
+      if (!name) return undefined;
+      return new Promise<void>((resolve) => releases.set(name, resolve));
+    };
+    const filtering = filterBy(app, { text: "on", path: "" }, true);
+    const going = go(app, main);
+    await expect.poll(() => releases.size).toBe(2);
+    releases.get("/search")?.();
+    await filtering;
+    releases.get("count=2000")?.();
+    expect(await going).toBe(true);
+    expect(app.location).toMatchObject({ ref: null, commit: main, text: "" });
+  });
+
+  it("切り替えを待つ間にほかのコミットへ移ったら、そちらを優先する", async () => {
+    const { app, main } = await openBranched();
+    await filterBy(app, { text: "on ui", path: "" });
+    const release = holdUntil((route) => route.startsWith("/graph"));
+    const picking = pickRef(app, UI);
+    const going = go(app, main);
+    release();
+    await Promise.all([picking, going]);
+    expect(app.location).toMatchObject({ ref: null, commit: main, text: "" });
+    expect(app.model.rows.indexOf(main)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("移る途中で切り替えたら、切り替えた先を最後まで読まない", async () => {
+    const app = await createApp();
+    const { git, ids } = manyCommits(2600);
+    const text = Array.from({ length: 6000 }, (_, index) => {
+      const message = `side-${index}.`;
+      return `commit refs/heads/feat/ui\ncommitter Alice <alice@tako.example> ${1_600_000_000 + index} +0000\ndata ${message.length}\n${message}\n`;
+    }).join("");
+    execFileSync("git", ["fast-import", "--quiet"], {
+      cwd: git.path,
+      input: text,
+    });
+    await app.open(git.path);
+    const release = holdUntil((route) => route.startsWith("/commits"));
+    const going = go(app, ids[2500] as string);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await pickRef(app, UI);
+    release();
+    await going;
+    expect(app.model.ref).toBe(UI);
+    expect(app.model.rows.commits.length).toBeLessThan(6000);
+  });
+
+  it("今のブランチが変わっても、URL のコミット前の変更を開く", async () => {
+    const { app, git } = await openBranched();
+    git.write("new.txt", "1\n");
+    await pickRef(app, "branch:main");
+    await pick(app, CHANGES_ID, false);
+    const place = writeLocation(app.location);
+    git.git("switch", "--quiet", "-c", "next");
+    await app.model.refresh();
+    app.select(null);
+    await createRestore(app)(place);
+    expect(app.location).toMatchObject({ ref: null, commit: CHANGES_ID });
+  });
 });

@@ -1,6 +1,9 @@
 import { CHANGES_ID, type GraphStart } from "../../messages.js";
 import type { Rows } from "./commits.js";
-import { readPage, rowsOf } from "./history.js";
+import { readPage, readStart, rowsOf } from "./history.js";
+
+/** 1 度に読むコミットの数。 */
+export const PAGE = 2000;
 
 export type Info = Omit<GraphStart, "commits" | "done">;
 
@@ -8,7 +11,7 @@ export const infoOf = ({ commits: _, done: __, ...info }: GraphStart): Info =>
   info;
 
 /** 並べる行が同じか。 */
-export const hasSameRows = (a: Info, b: Info) =>
+const hasSameRows = (a: Info, b: Info) =>
   a.snapshot === b.snapshot &&
   a.head.commit === b.head.commit &&
   a.changes > 0 === b.changes > 0;
@@ -33,6 +36,19 @@ export class Log {
   get count(): number {
     const { commits } = this.rows;
     return commits.length - (commits[0]?.id === CHANGES_ID ? 1 : 0);
+  }
+
+  /**
+   * リポジトリの今の状態を読む。
+   * @returns 並べる行が変わらなければ、start は null
+   */
+  async readAgain(): Promise<{ now: GraphStart; start: GraphStart | null }> {
+    const { repository, info } = this;
+    const now = await readStart(repository, 0, info.ref);
+    const start = hasSameRows(now, info)
+      ? null
+      : await readStart(repository, Math.max(PAGE, this.count), info.ref);
+    return { now, start };
   }
 
   /** 続きを読む。読んでいる途中なら、それが終わるのを待つ。 */

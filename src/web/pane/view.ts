@@ -1,20 +1,26 @@
 import type { App } from "./app.js";
-import { ALL, type Filter } from "./history.js";
+import type { Filter } from "./history.js";
 
-/** 並べるコミットを替えたあと、選んでいたコミットのところへ戻る。 */
-async function showAgain(app: App, replace: boolean): Promise<void> {
+/** 選んでいるコミットと範囲の始まりまで読み、画面の中央に出す。 */
+export async function showSelected(app: App): Promise<void> {
   const { graph, model } = app;
-  app.notice.clear("failure");
-  app.show(false);
-  app.locate(replace);
   const { selection } = graph;
   if (!selection) return;
-  if (!model.filtering && (await model.loadUntil(selection.id))) {
+  const { id, from } = selection;
+  if (!model.filtering) {
+    for (const end of from ? [id, from] : [id]) await model.loadUntil(end);
     graph.extended();
     app.showStatus();
   }
-  if (selection === graph.selection)
-    await graph.reveal(selection.id, { center: true });
+  if (selection === graph.selection) await graph.reveal(id, { center: true });
+}
+
+/** 並べるコミットを替えたあと、選んでいたコミットのところへ戻る。 */
+async function showAgain(app: App, replace: boolean): Promise<void> {
+  app.notice.clear("failure");
+  app.show(false);
+  app.locate(replace);
+  await showSelected(app);
 }
 
 /**
@@ -77,17 +83,15 @@ export async function load(app: App, id: string): Promise<boolean> {
     if (await model.refresh()) app.show(true);
     isFound = await model.loadUntil(id);
   }
-  const isOutside =
-    !isFound &&
-    model.ref !== null &&
-    !isSwitched() &&
-    (await model.showAll(id));
-  if (isOutside) isFound = await model.loadUntil(id);
+  if (isSwitched()) return model.rows.indexOf(id) >= 0;
+  const isOutside = !isFound && model.ref !== null && (await model.showAll(id));
   if (isOutside || (isFound && model.filtering)) {
-    if (model.filtering) await model.search(ALL);
+    if (model.filtering) model.clearFilter();
     app.toolbar.filter = model.filter;
     app.show(false);
-  } else app.graph.extended();
+  }
+  if (isOutside) isFound = await model.loadUntil(id);
+  app.graph.extended();
   app.showStatus();
   return isFound;
 }
