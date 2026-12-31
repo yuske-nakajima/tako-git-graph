@@ -7,6 +7,10 @@ export class Rows {
   readonly graph = new GraphLayout();
   readonly #positions = new Map<string, number>();
 
+  constructor(commits: readonly GraphCommit[] = []) {
+    this.append(commits);
+  }
+
   append(commits: readonly GraphCommit[]): void {
     for (const commit of commits) {
       this.#positions.set(commit.id, this.commits.length);

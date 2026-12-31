@@ -139,6 +139,14 @@ describe("ブランチとタグの一覧", () => {
     expect(onPick).toHaveBeenCalledWith("branch:feat/api");
   });
 
+  it("検索では、すべてのブランチより、当てはまる名前を先に選ぶ", () => {
+    const { picker, type, press, onPick } = start();
+    picker.set(refs("branch", "main", "feat/branch-graph"), on("main"), null);
+    type("branch");
+    press("Enter");
+    expect(onPick).toHaveBeenCalledWith("branch:feat/branch-graph");
+  });
+
   it("開いている間に増えても、開け閉めと選んだ項目を保つ", () => {
     const { picker, press, active, names } = start();
     press("ArrowDown");

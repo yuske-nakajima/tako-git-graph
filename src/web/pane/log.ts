@@ -7,6 +7,12 @@ export type Info = Omit<GraphStart, "commits" | "done">;
 export const infoOf = ({ commits: _, done: __, ...info }: GraphStart): Info =>
   info;
 
+/** 並べる行が同じか。 */
+export const hasSameRows = (a: Info, b: Info) =>
+  a.snapshot === b.snapshot &&
+  a.head.commit === b.head.commit &&
+  a.changes > 0 === b.changes > 0;
+
 /** 1 つの並びで、先頭から読み込んだ履歴。 */
 export class Log {
   info: Info;

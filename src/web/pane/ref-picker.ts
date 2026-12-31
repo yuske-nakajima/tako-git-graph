@@ -57,10 +57,9 @@ export class RefPicker {
     this.#shown = shown;
     const { button } = this.#dropdown;
     const name = shown?.slice(shown.indexOf(":") + 1) ?? messages.allRefs;
-    const label = messages.showing(name);
     button.textContent = name;
-    button.title = label;
-    button.setAttribute("aria-label", label);
+    button.title = messages.showing(name);
+    button.setAttribute("aria-label", button.title);
   }
 
   /** 見ているブランチのまとまりを開いて、選んでおく。 */
@@ -186,7 +185,8 @@ export class RefPicker {
       return [groupOf(label, items)];
     });
     const fallback = Math.min(
-      near ?? (text ? closestOf(options, text) : 0),
+      near ??
+        (text ? all.length + closestOf(options.slice(all.length), text) : 0),
       options.length - 1,
     );
     const kept = options.findIndex(({ dataset }) => dataset.key === active);

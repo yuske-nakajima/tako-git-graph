@@ -11,7 +11,7 @@ import {
   isFiltering,
   readStart,
 } from "./history.js";
-import { type Info, infoOf, Log } from "./log.js";
+import { hasSameRows, type Info, infoOf, Log } from "./log.js";
 import { codeOf } from "./request.js";
 
 const PAGE = 2000;
@@ -32,6 +32,8 @@ export class Model {
   readonly #finder = new Finder();
   /** 切り替えを待っているブランチかタグ。 */
   #next: { ref: string | null } | null = null;
+  /** リポジトリやブランチを切り替え始めた回数。 */
+  switches = 0;
 
   get info(): Info | null {
     return this.#log?.info ?? null;
@@ -52,9 +54,9 @@ export class Model {
 
   /** @returns 読んでいる間に別の表示へ移ったら false */
   async open(repository: string): Promise<boolean> {
-    const turn = ++this.#turn;
+    const turn = this.#begin();
+    this.switches += 1;
     this.#opening = turn;
-    this.#finder.stop();
     const start = await readStart(repository, PAGE, null);
     if (turn !== this.#turn) return false;
     this.#turn += 1;
@@ -71,21 +73,16 @@ export class Model {
 
   /** リポジトリの今の状態に合わせる。履歴が同じなら、コミットは読み直さない。 */
   async refresh(): Promise<boolean> {
-    const { repository } = this;
+    const { repository, info } = this;
     const log = this.#log;
-    if (!repository || !log) return false;
-    const { info } = log;
+    if (!repository || !info || !log) return false;
     const turn = this.#turn;
     const now = await readStart(repository, 0, info.ref);
-    const same =
-      now.snapshot === info.snapshot &&
-      now.head.commit === info.head.commit &&
-      now.changes > 0 === info.changes > 0;
-    const start = same
+    const start = hasSameRows(now, info)
       ? null
       : await readStart(repository, Math.max(PAGE, log.count), info.ref);
     const found =
-      !same && this.filtering
+      start && this.filtering
         ? await findCommits(repository, this.filter, info.ref)
         : null;
     // 待つ間に、古い並びのほうで先まで読み足していることがある
@@ -102,49 +99,40 @@ export class Model {
   }
 
   async loadMore(count = PAGE): Promise<void> {
-    try {
-      await this.#log?.more(count);
-    } catch (error) {
+    await this.#log?.more(count).catch(async (error) => {
       // サーバーが起動し直すと、並びの印を忘れている
       if (codeOf(error) !== "stale") throw error;
       await this.refresh();
-    }
+    });
   }
 
   /** @param found 条件に合うコミット。絞り込まなければ null */
   #show(filter: Filter, found: SearchResult | null): void {
     this.filter = filter;
     this.truncated = found?.truncated ?? false;
-    this.rows = this.#log?.rows ?? new Rows();
-    if (!found) return;
-    this.rows = new Rows();
-    this.rows.append(found.commits);
+    if (found) this.rows = new Rows(found.commits);
+    else if (this.#log) this.rows = this.#log.rows;
   }
 
   #begin(): number {
     this.#finder.restart();
+    this.#next = null;
     return ++this.#turn;
   }
 
   /**
    * 1 つのブランチかタグの履歴に切り替える。null なら、すべてを示す。
-   * @param id 切り替えた先にこのコミットがなければ、切り替えない
-   * @returns 切り替えなかったら false
+   * @returns 読んでいる間に別の表示へ移ったら false
    */
-  async show(
-    ref: string | null,
-    filter: Filter,
-    id?: string,
-  ): Promise<boolean> {
+  async show(ref: string | null, filter: Filter): Promise<boolean> {
     const { repository } = this;
     if (!repository) return false;
     const turn = this.#begin();
-    const next = id === undefined ? { ref } : null;
+    this.switches += 1;
+    const next = { ref };
     this.#next = next;
     try {
       const start = await readStart(repository, PAGE, ref);
-      if (id !== undefined && !(await hasCommit(repository, start, id)))
-        return false;
       if (turn !== this.#turn) return false;
       const found = await this.#finder.find(repository, filter, start.ref);
       if (found === undefined || turn !== this.#turn) return false;
@@ -155,6 +143,21 @@ export class Model {
     } finally {
       if (this.#next === next) this.#next = null;
     }
+  }
+
+  /** コミットがどこかのブランチにあれば、絞り込みを外して、すべてを示す。 */
+  async showAll(id: string): Promise<boolean> {
+    const { repository } = this;
+    if (!repository) return false;
+    const turn = this.#turn;
+    const start = await readStart(repository, PAGE, null);
+    // 見つかるまでは、途中の検索や切り替えを止めない
+    if (!(await hasCommit(repository, start, id)) || turn !== this.#turn)
+      return false;
+    this.#begin();
+    this.#log = new Log(repository, start);
+    this.#show(ALL, null);
+    return true;
   }
 
   /** 条件に合うコミットだけにする。空の条件なら、すべてに戻す。 */
@@ -189,8 +192,8 @@ export class Model {
     });
     if (position === null) return false;
     while (!isRead() && !isDone()) {
-      const count = this.#log?.count ?? 0;
-      await this.loadMore(Math.max(PAGE, position - count + EXTRA));
+      const rest = position - (this.#log?.count ?? 0);
+      await this.loadMore(Math.max(PAGE, rest + EXTRA));
     }
     return isRead();
   }

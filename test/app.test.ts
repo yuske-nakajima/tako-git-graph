@@ -972,4 +972,119 @@ describe("1 つのブランチのグラフ", () => {
     expect(app.graph.selection?.id).toBe(root);
     expect(writeLocation(app.location)).toBe(branch);
   });
+
+  /** 当てはまる要求の返事を、release を呼ぶまで待たせる。 */
+  function holdUntil(matches: (route: string) => boolean): () => void {
+    let release = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    hold = (route) => (matches(route) ? waiting : undefined);
+    return () => {
+      hold = null;
+      release();
+    };
+  }
+
+  it("見ているブランチに増えたばかりのコミットでは、ブランチを保つ", async () => {
+    const { app, git, ui } = await openBranched();
+    await pickRef(app, UI);
+    const next = git.commitTree("more on ui", ui);
+    git.git("update-ref", "refs/heads/feat/ui", next);
+    expect(await go(app, next)).toBe(true);
+    expect(app.model.ref).toBe(UI);
+
+    await pickRef(app, "branch:main");
+    git.write("new.txt", "1\n");
+    expect(await go(app, CHANGES_ID)).toBe(true);
+    expect(app.model.ref).toBe("branch:main");
+  });
+
+  it("切り替えを待つ間に絞り込んでも、選択を外して履歴に積む", async () => {
+    const { app, main } = await openBranched();
+    await pick(app, main, false);
+    const locate = vi.spyOn(app, "locate");
+    const release = holdUntil((route) => route.startsWith("/graph"));
+    const picking = pickRef(app, UI);
+    const filtering = filterBy(app, { text: "on", path: "" }, true);
+    release();
+    await Promise.all([picking, filtering]);
+    expect(app.model.ref).toBe(UI);
+    expect(app.graph.selection).toBeNull();
+    expect(document.getElementById("detail")?.hidden).toBe(true);
+    expect(locate.mock.calls).toEqual([[false]]);
+  });
+
+  it("URL のコミットがなくなっていたら、前に選んだコミットを残さない", async () => {
+    const { app, git, ui, root, main } = await openBranched();
+    await pickRef(app, UI);
+    await pick(app, ui, false);
+    const branch = writeLocation(app.location);
+    await pickRef(app, null);
+    await pick(app, main, false);
+    const next = git.commitTree("rebased", root);
+    git.git("update-ref", "refs/heads/feat/ui", next);
+    await createRestore(app)(branch);
+    expect(app.model.ref).toBe(UI);
+    expect(app.graph.selection).toBeNull();
+  });
+
+  it("ないコミットへ移ろうとしても、探している途中の絞り込みを保つ", async () => {
+    const { app, ids, ui } = await openBranched();
+    await pickRef(app, UI);
+    const release = holdUntil((route) => route.startsWith("/search"));
+    const filtering = filterBy(app, { text: "on", path: "" }, true);
+    expect(await go(app, "0".repeat(40))).toBe(false);
+    release();
+    await filtering;
+    expect(ids()).toEqual([ui]);
+  });
+
+  it("前のリポジトリで選んだブランチを、次のリポジトリに使わない", async () => {
+    const { app, git } = await openBranched();
+    const other = TestRepository.create();
+    const root = other.commit("on root");
+    other.git("update-ref", "refs/heads/feat/ui", root);
+    const main = other.commit("on main");
+    const release = holdUntil(
+      (route) =>
+        route.startsWith("/graph") &&
+        route.includes(encodeURIComponent(git.path)),
+    );
+    const picking = pickRef(app, UI);
+    await app.open(other.path);
+    await filterBy(app, { text: "on", path: "" }, true);
+    expect(app.model.ref).toBeNull();
+    expect(app.model.rows.indexOf(main)).toBe(0);
+    release();
+    await picking;
+    expect(app.model.ref).toBeNull();
+  });
+
+  it("移る途中で選んだブランチを、すべてに戻さない", async () => {
+    const app = await createApp();
+    const { git, ids } = manyCommits(2600);
+    const side = git.commitTree("side");
+    git.git("update-ref", "refs/heads/feat/ui", side);
+    git.git("update-ref", "refs/heads/feat/api", side);
+    await app.open(git.path);
+    for (const [from, to] of [
+      [null, UI],
+      [UI, "branch:feat/api"],
+    ] as const) {
+      await pickRef(app, from);
+      app.notice.clear("failure");
+      const release = holdUntil(
+        (route) => route.startsWith("/position") || route.includes("count=0"),
+      );
+      const going = go(app, ids[2500] as string);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const picking = pickRef(app, to);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      release();
+      await Promise.all([going, picking]);
+      expect(app.model.ref).toBe(to);
+      expect(notice().hidden).toBe(true);
+    }
+  });
 });

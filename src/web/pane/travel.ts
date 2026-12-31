@@ -42,7 +42,10 @@ export async function loadAll(
 /** コミットを選び、画面の中央に出す。 */
 export async function go(app: App, id: string): Promise<boolean> {
   app.actions += 1;
+  const { switches } = app.model;
   if (!(await load(app, id))) {
+    // 移る途中で別のグラフを選んだなら、見つからないことを知らせない
+    if (switches !== app.model.switches) return false;
     app.notice.show("failure", messages.notFound);
     return false;
   }
