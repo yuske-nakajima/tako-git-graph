@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/yuske-nakajima/tako-git-graph/compare/v0.4.0...v0.5.0) (2027-01-01)
+
+
+### Features
+
+* 選んだブランチかタグだけのグラフを示す ([#8](https://github.com/yuske-nakajima/tako-git-graph/issues/8)) ([44b9018](https://github.com/yuske-nakajima/tako-git-graph/commit/44b9018a589eb96c929773d3d3912b361f01f3be))
+
 ## [0.4.0](https://github.com/yuske-nakajima/tako-git-graph/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
