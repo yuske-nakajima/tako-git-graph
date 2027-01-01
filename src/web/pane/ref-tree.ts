@@ -1,4 +1,4 @@
-import type { GraphRef } from "../../messages.js";
+import { type GraphRef, refKey } from "../../messages.js";
 
 /** 名前か、名前のまとまり。 */
 export interface RefNode {
@@ -35,7 +35,7 @@ interface Entry {
 }
 
 const leafOf = ({ ref, rest }: Entry): RefNode => ({
-  key: `${ref.kind}:${ref.name}`,
+  key: refKey(ref),
   label: rest,
   ref,
   children: [],

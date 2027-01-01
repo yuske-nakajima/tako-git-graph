@@ -3,6 +3,7 @@ import type { App } from "./app.js";
 import { request } from "./request.js";
 import { Toolbar } from "./toolbar.js";
 import { go } from "./travel.js";
+import { filterBy, pickRef } from "./view.js";
 
 /** 上の欄の操作を、画面の動きにつなぐ。 */
 export function createToolbar(app: App): Toolbar {
@@ -20,8 +21,8 @@ export function createToolbar(app: App): Toolbar {
         app.fail(error);
         app.showRepositories();
       }),
-    onFilter: (filter) => run(app.filter(filter, true, true)),
-    onJump: (id) => run(go(app, id)),
+    onFilter: (filter) => run(filterBy(app, filter, true)),
+    onRef: (ref) => run(pickRef(app, ref)),
     onHead: () => {
       const head = app.model.info?.head.commit;
       if (head) run(go(app, head));

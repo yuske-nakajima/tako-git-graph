@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
-import type { GraphCommit, GraphPage, GraphStart } from "../messages.js";
+import {
+  type GraphCommit,
+  type GraphPage,
+  type GraphStart,
+  refKey,
+} from "../messages.js";
 import { countChanges } from "./changes.js";
 import { FIELDS, format, LOG, toCommit } from "./commit-fields.js";
-import { listRefs, readHead, readShallow, tipsOf } from "./refs.js";
+import { listRefs, rangeOf, readHead, readShallow } from "./refs.js";
 import type { Repository } from "./repository.js";
 import { GitError, gitText, runGit } from "./run.js";
 
@@ -60,9 +65,11 @@ export class History {
     return tips;
   }
 
+  /** @param wanted 示すブランチかタグの refKey。すべてなら null */
   async start(
     { path: directory, bare }: Repository,
     count = PAGE_SIZE,
+    wanted: string | null = null,
   ): Promise<GraphStart> {
     const [head, refs, changes, shallow] = await Promise.all([
       readHead(directory),
@@ -70,7 +77,9 @@ export class History {
       bare ? 0 : countChanges(directory),
       readShallow(directory),
     ]);
-    const tips = tipsOf(head, refs);
+    const { ref, tips } = rangeOf(head, refs, wanted);
+    const current =
+      head.branch && refKey({ kind: "branch", name: head.branch });
     const snapshot = createHash("sha256")
       .update([directory, shallow, ...tips].join("\0"))
       .digest("hex");
@@ -83,7 +92,8 @@ export class History {
       snapshot,
       head,
       refs,
-      changes,
+      ref,
+      changes: ref === null || ref === current ? changes : 0,
       shallow: shallow !== "",
     };
   }
@@ -98,7 +108,7 @@ export class History {
     return readPage(directory, tips, skip, count);
   }
 
-  /** @returns 並びの何番目か。どのブランチからもたどれなければ null */
+  /** @returns 並びの何番目か。始点からたどれなければ null */
   async position(
     directory: string,
     snapshot: string,

@@ -8,7 +8,7 @@ import { parseTarget, type Target } from "../../target.js";
 import type { App } from "./app.js";
 import type { Selection } from "./place.js";
 import { codeOf, request } from "./request.js";
-import { loadAll } from "./travel.js";
+import { loadAll, showRef } from "./view.js";
 
 /** zoom で光らせるときの拡大率。 */
 const ZOOM = 1.5;
@@ -73,9 +73,9 @@ async function show(app: App, target: Target): Promise<boolean> {
   return true;
 }
 
-/** 対象のあるリポジトリを開いて選ぶ。どこにもなければ、出していたリポジトリに戻す。 */
+/** 対象のあるリポジトリを開いて選ぶ。どこにもなければ、出していたグラフに戻す。 */
 async function find(app: App, target: Target): Promise<boolean> {
-  const shown = app.model.repository;
+  const { repository: shown, ref, filter, filtering } = app.model;
   const { current } = app.repositories;
   // ツールは、指定がなければセッションのリポジトリを読む。ハッシュでない名前は、
   // 画面のリポジトリでは別のものを指しうる
@@ -88,7 +88,10 @@ async function find(app: App, target: Target): Promise<boolean> {
     if ((await orNull(app.tryOpen(place).then(() => true))) === null) continue;
     if (await show(app, target)) return true;
   }
-  if (shown && shown !== app.model.repository) await app.tryOpen(shown);
+  if (shown && shown !== app.model.repository) {
+    await app.tryOpen(shown);
+    if (ref !== null || filtering) await showRef(app, ref, filter);
+  }
   return false;
 }
 

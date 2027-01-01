@@ -1,9 +1,15 @@
-import type { GraphRef, Head, RefKind } from "../../messages.js";
+import {
+  type GraphRef,
+  type Head,
+  type RefKind,
+  refKey,
+} from "../../messages.js";
 import { messages } from "../language.js";
 import { closestOf, groupOf, includesWords, nameText } from "./choices.js";
-import { element, shortId } from "./dom.js";
+import { element } from "./dom.js";
 import { Dropdown } from "./dropdown.js";
 import { type RefNode, refTree } from "./ref-tree.js";
+import { moveInTree, treeItem } from "./tree-item.js";
 
 const KINDS: [RefKind, string][] = [
   ["branch", messages.branches],
@@ -11,48 +17,70 @@ const KINDS: [RefKind, string][] = [
   ["tag", messages.tags],
 ];
 
+/** すべてのブランチに戻す項目。 */
+const ALL_KEY = "all";
+
 /** 検索と折りたたみのある、ブランチとタグの一覧。 */
 export class RefPicker {
   readonly #dropdown = new Dropdown({
     id: "refs",
-    label: messages.jump,
+    label: messages.chooseRef,
     search: messages.refSearch,
     role: "tree",
-    onOpen: () => this.#render(),
+    onOpen: () => this.#open(),
     onInput: () => {
       this.#closed.clear();
       this.#render();
     },
-    onKey: (key, active) => this.#onKey(key, active),
+    onKey: (key, active) =>
+      moveInTree(this.#dropdown, key, active, (folder) => this.#toggle(folder)),
   });
   #refs: readonly GraphRef[] = [];
   #branch: string | null = null;
+  #shown: string | null = null;
   /** 開いたまとまり。 */
   readonly #opened = new Set<string>();
   /** 検索では開いて出すので、閉じたほうを覚える。 */
   readonly #closed = new Set<string>();
 
-  constructor(private readonly onPick: (commit: string) => void) {
-    this.set([], null);
+  /** @param onPick 選んだものの refKey を受け取る。すべてなら null */
+  constructor(private readonly onPick: (ref: string | null) => void) {
+    this.set([], null, null);
   }
 
   get element(): HTMLElement {
     return this.#dropdown.element;
   }
 
-  /** ボタンに、今のブランチを示す。ブランチから離れていれば、今のコミットを示す。 */
-  #show(head: Head | null): void {
+  /** ボタンに、見ているグラフの名前を示す。 */
+  #show(shown: string | null): void {
+    this.#shown = shown;
     const { button } = this.#dropdown;
-    const place = head?.branch ?? (head?.commit && shortId(head.commit));
-    const label = place ? messages.jumpFrom(place) : messages.jump;
-    button.textContent = place || messages.jumpTo;
-    button.title = label;
-    button.setAttribute("aria-label", label);
+    const name = shown?.slice(shown.indexOf(":") + 1) ?? messages.allRefs;
+    button.textContent = name;
+    button.title = messages.showing(name);
+    button.setAttribute("aria-label", button.title);
   }
 
-  /** @param head 今の位置。リポジトリを開いていなければ null */
-  set(refs: readonly GraphRef[], head: Head | null): void {
-    this.#show(head);
+  /** 見ているブランチのまとまりを開いて、選んでおく。 */
+  #open(): void {
+    const shown = this.#shown ?? ALL_KEY;
+    // まとまりの key は、中にある名前の key の先頭と同じ
+    for (const { index } of shown.matchAll(/[/.]/g))
+      this.#opened.add(shown.slice(0, index + 1));
+    this.#render(shown);
+  }
+
+  /**
+   * @param head 今の位置。リポジトリを開いていなければ null
+   * @param shown 示しているブランチかタグの refKey。すべてなら null
+   */
+  set(
+    refs: readonly GraphRef[],
+    head: Head | null,
+    shown: string | null,
+  ): void {
+    this.#show(shown);
     const branch = head?.branch ?? null;
     // 作り直すと、押している途中の項目が消えて、押したことが届かない
     const isSame =
@@ -88,49 +116,31 @@ export class RefPicker {
     this.#dropdown.reveal();
   }
 
-  /** 打っている間は、左右のキーを文字の移動に使う。 */
-  #onKey(key: string, active: HTMLElement | undefined): boolean {
-    const isRight = key === "ArrowRight";
-    if (!active || this.#dropdown.text || !(isRight || key === "ArrowLeft"))
-      return false;
-    const { options } = this.#dropdown;
-    const at = options.indexOf(active);
-    const expanded = active.getAttribute("aria-expanded");
-    const level = Number(active.getAttribute("aria-level"));
-    if (expanded === String(!isRight)) this.#toggle(active.dataset.key ?? "");
-    else if (isRight) {
-      if (expanded) this.#dropdown.activate(at + 1);
-    } else if (level > 1)
-      this.#dropdown.activate(
-        options
-          .slice(0, at)
-          .findLastIndex(
-            (option) => Number(option.getAttribute("aria-level")) < level,
-          ),
-      );
-    return true;
+  #item({ key, label, ref, count }: RefNode, level: number): HTMLElement {
+    if (ref) return this.#choice(refKey(ref), label, level, ref.name);
+    const item = treeItem(
+      key,
+      level,
+      { title: label },
+      nameText(label),
+      element("span", { className: "picker-count" }, String(count)),
+    );
+    item.setAttribute("aria-expanded", String(this.#isOpen(key)));
+    item.addEventListener("click", () => this.#toggle(key));
+    return item;
   }
 
-  #item(node: RefNode, level: number): HTMLElement {
-    const { key, label, ref, count } = node;
-    const item = element(
-      "div",
-      { title: ref?.name ?? label },
-      nameText(label),
-      !ref && element("span", { className: "picker-count" }, String(count)),
-    );
-    item.dataset.key = key;
-    item.setAttribute("role", "treeitem");
-    item.setAttribute("aria-level", String(level));
-    item.style.setProperty("--level", String(level - 1));
-    if (!ref) item.setAttribute("aria-expanded", String(this.#isOpen(key)));
+  /** 押すと、そのグラフを出す項目。 */
+  #choice(
+    ref: string | null,
+    label: string,
+    level = 1,
+    title = label,
+  ): HTMLElement {
+    const item = treeItem(ref ?? ALL_KEY, level, { title }, nameText(label));
     item.addEventListener("click", () => {
-      if (!ref) {
-        this.#toggle(key);
-        return;
-      }
       this.#dropdown.close();
-      this.onPick(ref.commit);
+      this.onPick(ref);
     });
     return item;
   }
@@ -145,11 +155,7 @@ export class RefPicker {
   /** 今のブランチは、まとまりに入れずに一番上に出す。 */
   #current(refs: readonly GraphRef[]): HTMLElement[] {
     return refs.map((ref) => {
-      const key = `${ref.kind}:${ref.name}`;
-      const item = this.#item(
-        { key, label: ref.name, ref, children: [], count: 1 },
-        1,
-      );
+      const item = this.#choice(refKey(ref), ref.name);
       item.setAttribute("aria-current", "true");
       return item;
     });
@@ -164,7 +170,10 @@ export class RefPicker {
     const found = this.#refs.filter(({ name }) => includesWords(name, text));
     const isCurrent = ({ kind, name }: GraphRef) =>
       kind === "branch" && name === this.#branch;
-    const options: HTMLElement[] = [];
+    const all = includesWords(messages.allRefs, text)
+      ? [this.#choice(null, messages.allRefs)]
+      : [];
+    const options = [...all];
     const groups = KINDS.flatMap(([kind, label]) => {
       const refs = found.filter((ref) => ref.kind === kind);
       if (refs.length === 0) return [];
@@ -176,12 +185,13 @@ export class RefPicker {
       return [groupOf(label, items)];
     });
     const fallback = Math.min(
-      near ?? (text ? closestOf(options, text) : 0),
+      near ??
+        (text ? all.length + closestOf(options.slice(all.length), text) : 0),
       options.length - 1,
     );
     const kept = options.findIndex(({ dataset }) => dataset.key === active);
     this.#dropdown.fill({
-      children: groups,
+      children: [...all, ...groups],
       options,
       status: options.length > 0 ? messages.refHint : messages.noRefs,
       active: Math.max(0, kept >= 0 ? kept : fallback),

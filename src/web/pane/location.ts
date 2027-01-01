@@ -1,6 +1,8 @@
 /** tako の URL に書く、画面の場所。 */
 export interface Location {
   repository: string | null;
+  /** 示すブランチかタグの refKey。すべてなら null。 */
+  ref: string | null;
   commit: string | null;
   from: string | null;
   text: string;
@@ -25,6 +27,7 @@ export function readLocation(text: string | null): Location {
   };
   return {
     repository: query.get("repository"),
+    ref: query.get("ref"),
     commit: hash("commit"),
     from: hash("from"),
     text: query.get("text") ?? "",

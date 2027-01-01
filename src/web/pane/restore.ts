@@ -2,13 +2,13 @@ import { CHANGES_ID } from "../../messages.js";
 import { messages } from "../language.js";
 import type { App } from "./app.js";
 import { readLocation } from "./location.js";
-import { loadAll } from "./travel.js";
+import { cancelShow, loadAll, showRef } from "./view.js";
 
 /** 選ぶコミットがあるか。絞り込みの外にあっても、絞り込みは外さない。 */
 async function hasCommits(app: App, ids: string[]): Promise<boolean> {
   const { model } = app;
-  if (ids.includes(CHANGES_ID)) return (model.info?.changes ?? 0) > 0;
   if (!model.filtering) return loadAll(app, ids);
+  if (ids.includes(CHANGES_ID)) return (model.info?.changes ?? 0) > 0;
   for (const id of ids) if (!(await model.loadUntil(id))) return false;
   return true;
 }
@@ -19,8 +19,9 @@ async function openLocation(
   text: string | null,
   isLatest: () => boolean,
 ): Promise<void> {
-  const { repository, commit, from, ...filter } = readLocation(text);
+  const { repository, ref, commit, from, ...filter } = readLocation(text);
   const { actions } = app;
+  cancelShow(app);
   if (repository) {
     if (!app.repositories.repositories.some((r) => r.path === repository)) {
       app.notice.show("place", `${messages.unlisted} ${repository}`);
@@ -33,8 +34,9 @@ async function openLocation(
   const isOver = () =>
     !isLatest() || app.actions !== actions || app.openings !== openings;
   if (isOver()) return;
-  const { text: now, path } = app.model.filter;
-  if (now !== filter.text || path !== filter.path) await app.filter(filter);
+  const { ref: shown, filter: now } = app.model;
+  if (ref !== shown || now.text !== filter.text || now.path !== filter.path)
+    await showRef(app, ref, filter);
   if (isOver()) return;
   if (!commit) {
     app.select(null);

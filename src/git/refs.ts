@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { GraphRef, Head, RefKind } from "../messages.js";
+import { type GraphRef, type Head, type RefKind, refKey } from "../messages.js";
 import { gitText } from "./run.js";
 
 const PREFIXES: [string, RefKind][] = [
@@ -67,9 +67,22 @@ export async function readShallow(directory: string): Promise<string> {
   );
 }
 
-/** 履歴をたどる始点。 */
-export function tipsOf(head: Head, refs: GraphRef[]): string[] {
+export interface Range {
+  /** 履歴を示すブランチかタグ。すべてなら null。 */
+  ref: string | null;
+  /** 履歴をたどる始点。 */
+  tips: string[];
+}
+
+/** @param ref 示すものの refKey。その名前がなければ、すべてを示す */
+export function rangeOf(
+  head: Head,
+  refs: GraphRef[],
+  ref: string | null = null,
+): Range {
+  const shown = refs.find((item) => refKey(item) === ref);
+  if (shown) return { ref, tips: [shown.commit] };
   const tips = refs.map(({ commit }) => commit);
   if (head.commit) tips.unshift(head.commit);
-  return [...new Set(tips)];
+  return { ref: null, tips: [...new Set(tips)] };
 }

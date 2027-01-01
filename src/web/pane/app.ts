@@ -11,7 +11,6 @@ import { Detail } from "./detail.js";
 import { need } from "./dom.js";
 import type { Session } from "./follow.js";
 import { Graph } from "./graph.js";
-import type { Filter } from "./history.js";
 import { type Location, writeLocation } from "./location.js";
 import { Model } from "./model.js";
 import { Notice } from "./notice.js";
@@ -21,13 +20,14 @@ import { emptyText, statusText } from "./status.js";
 import type { Toolbar } from "./toolbar.js";
 import { go, pick } from "./travel.js";
 import { Updates } from "./updates.js";
+import { showSelected } from "./view.js";
 
 /** グラフ、詳細、上の欄をつなぐ。 */
 export class App {
   readonly model = new Model();
   readonly graph: Graph;
   readonly detail: Detail;
-  readonly #toolbar: Toolbar;
+  readonly toolbar: Toolbar;
   /** 開いているリポジトリの GitHub の場所。 */
   web: string | null = null;
   readonly #list = need("list");
@@ -41,9 +41,15 @@ export class App {
   session: Session = { id: null, directory: null };
   readonly #updates = new Updates({
     onUpdate: async () => {
+      const { ref } = this.model;
       if (!(await this.model.refresh())) return;
       this.notice.clear("failure");
       this.show(true);
+      // 示していたブランチが消えると、すべてに戻る
+      if (ref !== this.model.ref) {
+        this.locate(true);
+        await showSelected(this);
+      }
       if (this.graph.selection?.id === CHANGES_ID) this.#showDetail();
     },
     onError: (error) => this.fail(error),
@@ -57,7 +63,7 @@ export class App {
     this.graph = new Graph(this.model, {
       onPick: (id, extend) => void pick(this, id, extend),
       onError: (error) => this.fail(error),
-      onLoad: () => this.#showStatus(),
+      onLoad: () => this.showStatus(),
     });
     this.detail = new Detail({
       onClose: () => {
@@ -68,10 +74,10 @@ export class App {
       onCopyMenu: (button) => showDetailCopies(this, button),
     });
     listenCopies(this);
-    this.#toolbar = createToolbar(this);
+    this.toolbar = createToolbar(this);
     this.#list.setAttribute("aria-label", messages.history);
     this.#list.setAttribute("aria-description", messages.historyHint);
-    this.#showStatus();
+    this.showStatus();
   }
 
   fail(error: unknown): void {
@@ -79,7 +85,7 @@ export class App {
     this.notice.show("failure", reasonOf(error));
   }
 
-  #showStatus(): void {
+  showStatus(): void {
     need("status").textContent = statusText(this.model);
     this.#empty.hidden = this.model.rows.commits.length > 0;
     this.#empty.textContent = emptyText(this.model);
@@ -89,14 +95,14 @@ export class App {
   show(keep: boolean): void {
     this.graph.update(keep);
     const { refs = [], head = null } = this.model.info ?? {};
-    this.#toolbar.setRefs(refs, head);
+    this.toolbar.setRefs(refs, head, this.model.ref);
     this.showRepositories();
-    this.#showStatus();
+    this.showStatus();
   }
 
   /** 開いているリポジトリを、上の欄に示す。 */
   showRepositories(): void {
-    this.#toolbar.setRepositories(this.repositories, this.model.repository);
+    this.toolbar.setRepositories(this.repositories, this.model.repository);
   }
 
   async listRepositories(): Promise<void> {
@@ -177,7 +183,7 @@ export class App {
     this.notice.clear("failure");
     this.graph.selection = null;
     this.detail.hide();
-    this.#toolbar.filter = this.model.filter;
+    this.toolbar.filter = this.model.filter;
     this.show(false);
     this.#updates.watch(path);
     this.locate(following);
@@ -192,22 +198,6 @@ export class App {
   /** 利用者が選ぶか絞り込んだ回数。URL の場所を開く間に、操作されたかを確かめる。 */
   actions = 0;
 
-  /** @param isTyped 上の欄に打たれた条件か。続きを打っている途中の欄を書き換えない */
-  async filter(filter: Filter, replace = true, isTyped = false): Promise<void> {
-    if (isTyped) this.actions += 1;
-    if (!(await this.model.search(filter))) return;
-    if (!isTyped) this.#toolbar.filter = filter;
-    this.notice.clear("failure");
-    this.show(false);
-    this.locate(replace);
-    // 絞り込みを外したら、選んでいたコミットのところへ戻る
-    const { selection } = this.graph;
-    if (!selection) return;
-    if (!this.model.filtering) await this.load(selection.id);
-    if (selection === this.graph.selection)
-      await this.graph.reveal(selection.id, { center: true });
-  }
-
   #showDetail(): void {
     const place = placeOf(this.model, this.graph.selection);
     if (place) void this.detail.show(place);
@@ -221,23 +211,10 @@ export class App {
     this.locate(replace);
   }
 
-  /** 絞り込みの外にあるか、まだ読んでいないコミットにも移る。 */
-  async load(id: string): Promise<boolean> {
-    if (this.model.rows.indexOf(id) >= 0) return true;
-    const isFound = await this.model.loadUntil(id);
-    if (isFound && this.model.filtering) {
-      await this.model.search({ text: "", path: "" });
-      this.#toolbar.filter = this.model.filter;
-      this.show(false);
-    } else this.graph.extended();
-    this.#showStatus();
-    return isFound;
-  }
-
   get location(): Location {
-    const { repository, filter } = this.model;
+    const { repository, ref, filter } = this.model;
     const { id = null, from = null } = this.graph.selection ?? {};
-    return { repository, commit: id, from, ...filter };
+    return { repository, ref, commit: id, from, ...filter };
   }
 
   /** 見ている場所を URL に書く。 */
