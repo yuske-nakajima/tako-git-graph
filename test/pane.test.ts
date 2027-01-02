@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHANGES_ID } from "../src/messages.js";
-import { askText, createAsk } from "../src/web/pane/ask.js";
 import { Camera, LANE, MAX_SCALE, ROW } from "../src/web/pane/camera.js";
 import { parsePatch, renderDiff, selectedLines } from "../src/web/pane/diff.js";
 import { copyText } from "../src/web/pane/dom.js";
@@ -94,106 +93,6 @@ index 0000000..1111111
     expect(select(2, 2, 3)).toMatchObject({ side: "old", from: 2, to: 2 });
     window.getSelection()?.removeAllRanges();
     expect(selectedLines()).toBeNull();
-  });
-});
-
-describe("会話に送る文", () => {
-  const place = { repository: "/work/x", id: "b".repeat(40), from: null };
-
-  it("ハッシュと範囲が入る", () => {
-    expect(askText("why?", place, null)).toMatch(
-      new RegExp(`^why\\?\\n[^]*/work/x[^]*${place.id}$`),
-    );
-    expect(askText("", { ...place, from: "a".repeat(40) }, null)).toContain(
-      `${"a".repeat(40)}..${place.id}`,
-    );
-    expect(askText("", { ...place, id: CHANGES_ID }, null)).not.toContain(
-      "changes: changes",
-    );
-  });
-
-  it("選んだ行の中の ``` で、囲みが閉じない", () => {
-    const text = askText("", place, {
-      path: "a\nb.md",
-      side: "new",
-      from: 3,
-      to: 4,
-      lines: ["+```", "+````"],
-    });
-    expect(text).toContain('"a\\nb.md"');
-    expect(text).toMatch(/\n`{5}diff\n\+```\n\+````\n`{5}$/);
-  });
-});
-
-describe("質問の欄", () => {
-  const place = { repository: "/work", id: "b".repeat(40), from: null };
-  const lines = {
-    path: "a.txt",
-    side: "new" as const,
-    from: 1,
-    to: 1,
-    lines: ["+a"],
-  };
-
-  /** 会話に送った文を集める。 */
-  function create(getLines: () => typeof lines | null) {
-    const sent: string[] = [];
-    const ask = createAsk(
-      () => place,
-      getLines,
-      async (text) => {
-        sent.push(text);
-        return true;
-      },
-    );
-    document.body.append(ask.element);
-    const input = ask.element.querySelector("textarea") as HTMLTextAreaElement;
-    return { ask, input, sent };
-  }
-
-  it("書いている途中で欄を押し直しても、選んだ行を送る", async () => {
-    let chosen: typeof lines | null = lines;
-    const { ask, input, sent } = create(() => chosen);
-    input.dispatchEvent(new Event("pointerdown"));
-    input.focus();
-    chosen = null;
-    input.dispatchEvent(new Event("pointerdown"));
-    ask.element.querySelector("button")?.click();
-    await expect.poll(() => sent).toHaveLength(1);
-    expect(sent[0]).toContain("+a");
-  });
-
-  it("更新で選んだ文字が消えても、選んでいた行を送る", async () => {
-    let chosen: typeof lines | null = lines;
-    const { ask, sent } = create(() => chosen);
-    ask.keep();
-    chosen = null;
-    expect(ask.element.textContent).toContain("a.txt");
-    const press = async () => {
-      ask.element.querySelector("button")?.click();
-      const { length } = sent;
-      await expect.poll(() => sent.length).toBeGreaterThan(length - 1);
-      await new Promise((resolve) => setTimeout(resolve));
-      return sent.at(-1);
-    };
-    expect(await press()).toContain("+a");
-    chosen = lines;
-    ask.keep();
-    chosen = null;
-    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    expect(await press()).not.toContain("+a");
-  });
-
-  it("変換を確定する Enter では送らない", async () => {
-    const { input, sent } = create(() => null);
-    const press = (init: KeyboardEventInit) =>
-      input.dispatchEvent(new KeyboardEvent("keydown", init));
-    press({ key: "Enter", keyCode: 229 });
-    press({ key: "Enter", isComposing: true });
-    await Promise.resolve();
-    expect(sent).toEqual([]);
-    press({ key: "Enter" });
-    await expect.poll(() => sent).toHaveLength(1);
   });
 });
 

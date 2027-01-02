@@ -4,6 +4,10 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import {
+  splitTakoReference,
+  type TakoViewing,
+} from "@yuske-nakajima/tako-plugin-kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { History } from "../src/git/log.js";
 import { createHandler } from "../src/handler.js";
@@ -17,6 +21,12 @@ import { createRestore } from "../src/web/pane/restore.js";
 import { go, pick } from "../src/web/pane/travel.js";
 import { filterBy, loadAll, pickRef } from "../src/web/pane/view.js";
 import { TestRepository, temporaryDirectory } from "./repository.js";
+
+const viewing = vi.hoisted(() => vi.fn());
+vi.mock("@yuske-nakajima/tako-plugin-kit", async (load) => ({
+  ...(await load<typeof import("@yuske-nakajima/tako-plugin-kit")>()),
+  reportTakoViewing: viewing,
+}));
 
 const HTML = readFileSync(
   path.join(import.meta.dirname, "../src/web/pane/index.html"),
@@ -630,10 +640,15 @@ describe("指し示し", () => {
 });
 
 describe("コピーと選び直し", () => {
-  const items = () =>
+  const all = () =>
     [...document.querySelectorAll<HTMLElement>("#menu [role=menuitem]")].map(
       ({ title }) => title,
     );
+  /** 場所の印が付いた項目。 */
+  const marks = () =>
+    all().flatMap((text) => splitTakoReference(text).reference ?? []);
+  const items = () =>
+    all().filter((text) => splitTakoReference(text).reference === null);
   const rightClick = (target: Element | null | undefined) => {
     const event = new MouseEvent("contextmenu", {
       bubbles: true,
@@ -669,11 +684,19 @@ describe("コピーと選び直し", () => {
         `${web}/commit/${second}`,
       ]),
     );
+    expect(splitTakoReference(all()[0] ?? "").reference).toEqual({
+      plugin: "git-graph",
+      attributes: { repository: app.model.repository, commit: second },
+      text: "second",
+    });
 
     await pick(app, first, false);
     await pick(app, second, true);
     rightClick(row(first));
     await vi.waitFor(() => expect(items()[1]).toBe(`${first}..${second}`));
+    expect(marks()).toMatchObject([
+      { attributes: { from: first, commit: second } },
+    ]);
 
     await pick(app, second, false);
     await vi.waitFor(async () =>
@@ -687,6 +710,13 @@ describe("コピーと選び直し", () => {
       "a.txt",
       `${second.slice(0, 8)}:a.txt`,
       `${web}/blob/${second}/a.txt`,
+    ]);
+    expect(marks()).toMatchObject([
+      {
+        attributes: { commit: second, file: "a.txt", lines: "2", side: "old" },
+        text: "-two",
+      },
+      { attributes: { commit: second, file: "a.txt" }, text: "" },
     ]);
     const press = new MouseEvent("mousedown", {
       bubbles: true,
@@ -1303,5 +1333,31 @@ describe("1 つのブランチのグラフ", () => {
     await Promise.all([picking, filtering]);
     expect(ids()).toHaveLength(3);
     expect(input(0).value).toBe("");
+  });
+});
+
+describe("チャットに知らせる場所", () => {
+  it("リポジトリと選んだコミットを知らせ、閉じると外す", async () => {
+    const reported: TakoViewing[] = [];
+    viewing.mockImplementation((value: TakoViewing) => reported.push(value));
+    const app = await createApp();
+    const git = TestRepository.create();
+    const id = git.commit("題名");
+    await app.open(git.path);
+    expect(reported.at(-1)).toEqual({
+      cwd: app.model.repository,
+      selection: null,
+    });
+    app.select({ id, from: null });
+    expect(reported.at(-1)?.selection).toMatchObject({
+      attributes: { repository: app.model.repository, commit: id },
+      text: "題名",
+    });
+    app.select({ id, from: null });
+    const { length } = reported;
+    app.report();
+    expect(reported).toHaveLength(length);
+    app.select(null);
+    expect(reported.at(-1)?.selection).toBeNull();
   });
 });

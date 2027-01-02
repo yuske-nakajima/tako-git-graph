@@ -1,4 +1,7 @@
-import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
+import {
+  reportTakoViewing,
+  setTakoLocation,
+} from "@yuske-nakajima/tako-plugin-kit";
 import {
   CHANGES_ID,
   type OpenedRepository,
@@ -15,6 +18,7 @@ import { type Location, writeLocation } from "./location.js";
 import { Model } from "./model.js";
 import { Notice } from "./notice.js";
 import { placeOf, type Selection } from "./place.js";
+import { selectionOf } from "./reference.js";
 import { reasonOf, request } from "./request.js";
 import { emptyText, statusText } from "./status.js";
 import type { Toolbar } from "./toolbar.js";
@@ -72,6 +76,7 @@ export class App {
       },
       onJump: (id) => void go(this, id).catch((error) => this.fail(error)),
       onCopyMenu: (button) => showDetailCopies(this, button),
+      onChange: () => this.report(),
     });
     listenCopies(this);
     this.toolbar = createToolbar(this);
@@ -217,8 +222,27 @@ export class App {
     return { repository, ref, commit: id, from, ...filter };
   }
 
-  /** 見ている場所を URL に書く。 */
+  #reported = "";
+
+  /** 見ているリポジトリと選んだ場所を、tako のチャットに知らせる。 */
+  report(): void {
+    const { asked, selected } = this.detail;
+    const { repository, rows } = this.model;
+    const subject = asked && rows.commits[rows.indexOf(asked.id)]?.subject;
+    const text = asked?.from ? "" : (subject ?? "");
+    const viewing = {
+      cwd: repository,
+      selection: asked && selectionOf(asked, { text, lines: selected.lines }),
+    };
+    const reported = JSON.stringify(viewing);
+    if (reported === this.#reported) return;
+    this.#reported = reported;
+    reportTakoViewing(viewing);
+  }
+
+  /** 見ている場所を、チャットに知らせて URL に書く。 */
   locate(replace: boolean): void {
+    this.report();
     if (this.isRestoring) return;
     setTakoLocation(writeLocation(this.location), { replace });
   }

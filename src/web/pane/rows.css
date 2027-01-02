@@ -57,7 +57,6 @@
   padding: 0 6px;
   overflow: hidden;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-full);
   background: var(--tako-color-background);
   font-size: var(--tako-font-size-sm);
   line-height: 18px;
@@ -82,7 +81,6 @@
 
 .badge[data-kind="tag"] {
   border-color: var(--tako-color-warning);
-  border-radius: var(--tako-radius-sm);
   color: var(--tako-color-warning);
 }
 

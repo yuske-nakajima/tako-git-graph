@@ -7,7 +7,6 @@
   padding: var(--tako-space-xs);
   overflow: auto;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-background);
   box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
 }
@@ -18,7 +17,6 @@
   align-items: baseline;
   justify-content: space-between;
   padding: var(--tako-space-xs) var(--tako-space-sm);
-  border-radius: var(--tako-radius-sm);
   outline: none;
   white-space: nowrap;
   cursor: pointer;
@@ -48,7 +46,6 @@
   left: 50%;
   z-index: 3;
   padding: var(--tako-space-xs) var(--tako-space-md);
-  border-radius: var(--tako-radius-full);
   background: var(--tako-color-text);
   color: var(--tako-color-background);
   transform: translateX(-50%);

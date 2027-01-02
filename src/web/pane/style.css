@@ -15,7 +15,6 @@ body {
   box-sizing: border-box;
   min-height: 32px;
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-background);
   color: inherit;
   font: inherit;
@@ -23,6 +22,7 @@ body {
 
 button {
   min-width: 32px;
+  border-radius: var(--tako-radius-button);
   padding: 0 var(--tako-space-sm);
   cursor: pointer;
 }
@@ -30,12 +30,6 @@ button {
 button:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-button.primary {
-  border-color: var(--tako-color-brand);
-  background: var(--tako-color-brand);
-  color: var(--tako-color-on-brand);
 }
 
 :focus-visible {

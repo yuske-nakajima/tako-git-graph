@@ -51,6 +51,9 @@ export const JAPANESE = {
   copyHash: "ハッシュをコピー",
   copyMenu: "コピーする内容を選ぶ",
   copies: {
+    mark: "Claude に貼る（場所の印付き）",
+    markLines: "行を Claude に貼る（場所の印付き）",
+    markFile: "ファイルを Claude に貼る（場所の印付き）",
     hash: "ハッシュ",
     shortHash: "短いハッシュ",
     message: "メッセージ",
@@ -83,23 +86,7 @@ export const JAPANESE = {
   binary: "バイナリー",
   noDiff: "中身の変更はありません。",
   diffTruncated: "長いので途中まで表示しています。",
-  askPlaceholder: "聞きたいこと（省略できます）",
-  ask: "ここについて聞く",
-  askHint: "diff の行を選ぶと、その行も送ります。",
-  askKept: (path: string, lines: string) =>
-    `選んでいた行も送ります: ${path} ${lines}`,
-  asked: "会話に送りました。",
-  notSent:
-    "会話に送れませんでした。tako でセッションを開いてから送り直してください。",
-  askDefault: "ここについて教えてください。",
-  askContext: "git-graph で選んだ場所",
-  askRepository: "リポジトリ",
-  askCommit: "コミット",
-  askRange: "範囲",
-  askChanges: "コミット前の変更",
-  askFile: "ファイル",
-  askLines: (side: "old" | "new", from: number, to: number) =>
-    `${side === "old" ? "変更前" : "変更後"}の ${from === to ? from : `${from}〜${to}`} 行`,
+  uncommitted: "コミット前の変更",
   statuses: {
     added: "追加",
     modified: "変更",

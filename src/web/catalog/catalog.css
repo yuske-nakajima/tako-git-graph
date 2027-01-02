@@ -1,0 +1,25 @@
+body {
+  display: block;
+  height: auto;
+  padding: var(--tako-space-lg);
+  overflow: auto;
+}
+
+.sample {
+  margin: var(--tako-space-lg) 0;
+}
+
+.sample h2 {
+  margin: 0 0 var(--tako-space-sm);
+  font-size: var(--tako-font-size-md);
+}
+
+.sample #list,
+.sample #list > [role="option"] {
+  position: relative;
+}
+
+.swatch {
+  width: 48px;
+  height: 24px;
+}

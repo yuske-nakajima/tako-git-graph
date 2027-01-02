@@ -159,24 +159,6 @@
   color: var(--tako-color-text-muted);
 }
 
-#detail .ask {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--tako-space-xs);
-  padding: var(--tako-space-sm);
-  border-top: 1px solid var(--tako-color-border);
-}
-
-#detail .ask textarea {
-  padding: 4px var(--tako-space-sm);
-  resize: vertical;
-}
-
-#detail .ask .hint {
-  grid-column: 1 / -1;
-  margin: 0;
-}
-
 @media (min-width: 840px) {
   #detail {
     flex: 0 0 min(560px, 48%);

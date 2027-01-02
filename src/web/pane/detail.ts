@@ -4,17 +4,19 @@ import {
   type Comparison,
 } from "../../messages.js";
 import { messages } from "../language.js";
-import { createAsk, type Place } from "./ask.js";
 import { parentSelect, readContent } from "./content.js";
-import { selectedLines } from "./diff.js";
 import { button, element, isComposing, need, shortId } from "./dom.js";
 import { Files } from "./files.js";
 import { copyAndTell } from "./menu.js";
+import type { Place } from "./place.js";
 import { reasonOf, request } from "./request.js";
+import { SelectedText } from "./selected-text.js";
 
 export interface DetailHandlers {
   onClose: () => void;
   onJump: (id: string) => void;
+  /** 比べる親か、選んだ行が変わった。 */
+  onChange: () => void;
   /** コピーのメニューを、押したボタンの下に開く。 */
   onCopyMenu: (button: HTMLElement) => void;
 }
@@ -34,7 +36,7 @@ export class Detail {
     },
   );
   readonly #body = element("div", { className: "body" });
-  readonly #ask = createAsk(() => this.asked, selectedLines);
+  readonly selected: SelectedText;
   #files: Files | null = null;
   #place: Place | null = null;
   /** マージを比べている親。選び直していなければ null。 */
@@ -44,6 +46,7 @@ export class Detail {
   #loading: Promise<void> = Promise.resolve();
 
   constructor(private readonly handlers: DetailHandlers) {
+    this.selected = new SelectedText(handlers.onChange);
     this.#panel.setAttribute("aria-label", messages.detail);
     this.#panel.append(
       element(
@@ -55,7 +58,6 @@ export class Detail {
         button("×", handlers.onClose, { name: messages.close }),
       ),
       this.#body,
-      this.#ask.element,
     );
     this.#panel.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !isComposing(event)) handlers.onClose();
@@ -71,7 +73,7 @@ export class Detail {
     return this.#files;
   }
 
-  /** 会話で聞く場所。比べる親を選び直したら、その親からの範囲にする。 */
+  /** チャットに渡す場所。比べる親を選び直したら、その親からの範囲にする。 */
   get asked(): Place | null {
     return this.#place && this.#parent
       ? { ...this.#place, from: this.#parent }
@@ -80,6 +82,7 @@ export class Detail {
 
   hide(): void {
     this.#parent = null;
+    this.selected.reset();
     this.#turn += 1;
     this.#place = null;
     this.#files = null;
@@ -100,13 +103,13 @@ export class Detail {
     this.#copy.hidden = place.id === CHANGES_ID || place.from !== null;
     this.#title.textContent =
       place.id === CHANGES_ID
-        ? messages.askChanges
+        ? messages.uncommitted
         : place.from
           ? messages.range(shortId(place.from), shortId(place.id))
           : shortId(place.id);
     this.#parent = null;
     if (!same) {
-      this.#ask.reset();
+      this.selected.reset();
       this.#body.replaceChildren();
     }
     this.#loading = this.#load(place, opened ?? new Set(), same);
@@ -139,7 +142,7 @@ export class Detail {
             return;
           }
         }
-        this.#ask.keep();
+        this.selected.keep();
       }
       const { scrollTop } = this.#body;
       this.#files = files;
@@ -177,9 +180,10 @@ export class Detail {
         return;
       }
       this.#parent = from === parents[0] ? null : from;
-      this.#ask.reset();
+      this.selected.reset();
       this.#files = new Files(list, { repository, from, to: id }, new Set());
       old.element.replaceWith(this.#files.element);
+      this.handlers.onChange();
     });
     return element("label", {}, `${messages.compareWith} `, select);
   }

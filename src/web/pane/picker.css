@@ -31,7 +31,6 @@
   max-height: min(480px, calc(100vh - 80px));
   padding: var(--tako-space-sm);
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-sm);
   background: var(--tako-color-background);
   box-shadow: 0 8px 24px rgb(0 0 0 / 20%);
 }
@@ -65,7 +64,6 @@
   grid-template-columns: 1fr auto;
   gap: 0 var(--tako-space-sm);
   padding: var(--tako-space-xs) var(--tako-space-sm);
-  border-radius: var(--tako-radius-sm);
   cursor: pointer;
 }
 
