@@ -184,6 +184,15 @@ export class Model {
     return rows.indexOf(a) > rows.indexOf(b);
   }
 
+  /** 読んであるコミットの件名。絞り込みの外にあってもよい。 */
+  subjectOf(id: string): string | undefined {
+    for (const rows of [this.#log?.rows, this.rows]) {
+      const subject = rows?.commits[rows.indexOf(id)]?.subject;
+      if (subject !== undefined) return subject;
+    }
+    return undefined;
+  }
+
   /** コミットのあるところまで、すべての履歴を読む。 */
   async loadUntil(id: string): Promise<boolean> {
     const log = this.#log;

@@ -177,6 +177,9 @@ export class Detail {
         to: id,
       }).catch(() => null);
       if (mine !== turn || this.#files !== old || !old) return;
+      // 次の場所の中身を読み終えるまで、前のファイルの一覧が残っている
+      if (this.#place?.id !== id || this.#place.repository !== repository)
+        return;
       if (!list) {
         select.value = known;
         return;

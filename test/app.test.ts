@@ -538,6 +538,7 @@ describe("URL の場所", () => {
       ref: null,
       commit,
       from: null,
+      pointed: false,
       text,
       path: "",
     });
@@ -1396,6 +1397,7 @@ describe("チャットに知らせる場所", () => {
         ref: null,
         commit: id,
         from: null,
+        pointed: false,
         text: "",
         path: "",
       }),
@@ -1428,9 +1430,21 @@ describe("チャットに知らせる場所", () => {
       ref: null,
       commit,
       from: null,
+      pointed: false,
       text,
       path: "",
     });
+
+  const pointing = async (app: App) => {
+    const { point } = await import("../src/web/pane/point.js");
+    return (target: object) =>
+      point(app, {
+        kind: "navigate",
+        target: JSON.stringify(target),
+        style: "pulse",
+        message: null,
+      } as Parameters<typeof point>[1]);
+  };
 
   it("URL の場所を戻す途中で失敗しても、替わったリポジトリを知らせる", async () => {
     const [a, b] = [TestRepository.create(), TestRepository.create()];
@@ -1498,14 +1512,7 @@ describe("チャットに知らせる場所", () => {
     const reported = record();
     const app = await openAt(a, b);
     await app.open(a.path);
-    const { point } = await import("../src/web/pane/point.js");
-    const pointTo = (target: object) =>
-      point(app, {
-        kind: "navigate",
-        target: JSON.stringify(target),
-        style: "pulse",
-        message: null,
-      } as Parameters<typeof point>[1]);
+    const pointTo = await pointing(app);
     expect(await pointTo({ commit: pointed })).toBe(true);
     expect(reported.at(-1)?.selection).toBeNull();
     app.select({ id: mine, from: null });
@@ -1533,5 +1540,120 @@ describe("チャットに知らせる場所", () => {
     await app.open(bare);
     expect(app.model.repository).not.toBeNull();
     expect(reported.at(-1)?.cwd).toBeNull();
+  });
+
+  it("Claude が指した場所を URL から戻しても、添えない", async () => {
+    const git = TestRepository.create();
+    const mine = git.commit("mine");
+    const pointed = git.commit("pointed");
+    const app = await openAt(git);
+    await app.open(git.path);
+    app.select({ id: mine, from: null });
+    await (await pointing(app))({ commit: pointed });
+    const place = writeLocation(app.location);
+    const reported = record();
+    vi.unstubAllGlobals();
+    const next = await openAt(git);
+    await createRestore(next)(place);
+    expect(next.graph.selection?.id).toBe(pointed);
+    expect(reported.at(-1)?.selection).toBeNull();
+    next.select({ id: pointed, from: null });
+    expect(reported.at(-1)?.selection?.text).toBe("pointed");
+    expect(writeLocation(next.location)).not.toBe(place);
+  });
+
+  it("指された場所が見つからなければ、利用者が選んだ場所に戻す", async () => {
+    const [a, b] = [TestRepository.create(), TestRepository.create()];
+    const mine = a.commit("mine");
+    b.commit("other");
+    const app = await openAt(a, b);
+    await app.open(a.path);
+    app.select({ id: mine, from: null });
+    const reported = record();
+    const pointTo = await pointing(app);
+    const target = { repository: b.path, commit: "0".repeat(40) };
+    expect(await pointTo(target)).toBe(false);
+    expect(app.graph.selection).toEqual({ id: mine, from: null });
+    expect(app.detail.place?.id).toBe(mine);
+    expect(reported).toEqual([]);
+  });
+
+  it("送った札を、絞り込みの外のコミットの読み直しで出し直さない", async () => {
+    const git = TestRepository.create();
+    const id = git.commit("first");
+    git.commit("second");
+    const reported = record();
+    const app = await openAt(git);
+    await app.open(git.path);
+    app.select({ id, from: null });
+    await filterBy(app, { text: "second", path: "" });
+    const sent = reported.at(-1)?.selection;
+    vi.unstubAllGlobals();
+    const next = await openAt(git);
+    await createRestore(next)(writeLocation(app.location));
+    expect(reported.at(-1)?.selection).toEqual(sent);
+  });
+
+  it("URL の場所を戻す間に利用者が選んだものを、すぐに知らせる", async () => {
+    const git = TestRepository.create();
+    const [first, second] = [git.commit("first"), git.commit("second")];
+    const app = await openAt(git);
+    await app.open(git.path);
+    app.select({ id: second, from: null });
+    const reported = record();
+    let release = () => {};
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let isOpening = false;
+    hold = (route) => {
+      if (!route.startsWith("/open")) return undefined;
+      isOpening = true;
+      return blocked;
+    };
+    const restoring = createRestore(app)(at(git.path, second));
+    await vi.waitFor(() => expect(isOpening).toBe(true));
+    app.select({ id: first, from: null });
+    expect(reported.at(-1)?.selection?.attributes.commit).toBe(first);
+    release();
+    await restoring;
+    expect(app.graph.selection?.id).toBe(first);
+  });
+
+  it("親を選んだ直後に別のコミットへ移ったら、その親と組み合わせない", async () => {
+    const git = TestRepository.create();
+    const root = git.commit("root");
+    const side = git.commitTree("side", root);
+    const other = git.commit("main");
+    const merge = git.commitTree("merge", other, side);
+    git.git("update-ref", "HEAD", merge);
+    const reported = record();
+    const app = await openAt(git);
+    await app.open(git.path);
+    app.select({ id: merge, from: null });
+    const select = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLSelectElement>("#detail select");
+      if (!found) throw new Error("欄がない");
+      return found;
+    });
+    const release: Record<string, () => void> = {};
+    hold = (route) => {
+      const name = route.slice(1).split("?")[0] ?? "";
+      if (!["comparison", "commit"].includes(name)) return undefined;
+      return new Promise<void>((resolve) => {
+        release[name] = resolve;
+      });
+    };
+    select.value = side;
+    select.dispatchEvent(new Event("change"));
+    app.select({ id: root, from: null });
+    await vi.waitFor(() => {
+      if (!release.comparison || !release.commit) throw new Error("まだ");
+    });
+    release.comparison?.();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release.commit?.();
+    expect(app.detail.asked).toMatchObject({ id: root, from: null });
+    expect(reported.at(-1)?.selection?.attributes.from).toBeUndefined();
   });
 });

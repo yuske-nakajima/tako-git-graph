@@ -19,7 +19,8 @@ async function openLocation(
   text: string | null,
   isLatest: () => boolean,
 ): Promise<void> {
-  const { repository, ref, commit, from, ...filter } = readLocation(text);
+  const { repository, ref, commit, from, pointed, ...filter } =
+    readLocation(text);
   const { actions } = app;
   cancelShow(app);
   if (repository) {
@@ -39,13 +40,13 @@ async function openLocation(
     await showRef(app, ref, filter);
   if (isOver()) return;
   if (!commit) {
-    app.select(null);
+    app.select(null, false, "url");
     return;
   }
   const range = from && (await hasCommits(app, [commit, from])) ? from : null;
   if (!range && !(await hasCommits(app, [commit]))) return;
   if (isOver()) return;
-  app.select({ id: commit, from: range });
+  app.select({ id: commit, from: range }, false, pointed ? "claude" : "url");
   await app.graph.reveal(commit);
 }
 
@@ -58,20 +59,19 @@ export function createRestore(
   return (text) => {
     const turn = ++latest;
     const isLatest = () => turn === latest;
-    const next = restoring.then(async () => {
-      if (!isLatest()) return;
-      app.isRestoring = true;
-      try {
-        await openLocation(app, text, isLatest);
-      } catch (error) {
-        app.isRestoring = false;
-        app.viewing.report();
-        throw error;
-      }
-      app.isRestoring = false;
-      // 待つ間の操作と、開けなかった場所を、URL に合わせる
-      if (isLatest() && app.model.repository) app.locate(true);
-    });
+    const next = app.viewing.hold(() =>
+      restoring.then(async () => {
+        if (!isLatest()) return;
+        app.isRestoring = true;
+        try {
+          await openLocation(app, text, isLatest);
+        } finally {
+          app.isRestoring = false;
+        }
+        // 待つ間の操作と、開けなかった場所を、URL に合わせる
+        if (isLatest() && app.model.repository) app.locate(true);
+      }),
+    );
     restoring = next.catch(() => {});
     return next;
   };

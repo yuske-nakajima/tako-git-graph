@@ -249,6 +249,7 @@ describe("URL に書く場所", () => {
       ref: "branch:feat/a&b",
       commit: "c".repeat(40),
       from: null,
+      pointed: true,
       text: "fix #1",
       path: "src/",
     };

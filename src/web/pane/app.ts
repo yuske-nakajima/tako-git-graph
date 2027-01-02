@@ -23,6 +23,12 @@ import { Updates } from "./updates.js";
 import { showSelected } from "./view.js";
 import { Viewing } from "./viewing.js";
 
+/**
+ * 場所を選んだもの。claude は Claude の指し示し、kept は選んであった場所の選び直しで、
+ * どちらもチャットに添えるものを変えない。
+ */
+export type Origin = "user" | "url" | "claude" | "kept";
+
 /** グラフ、詳細、上の欄をつなぐ。 */
 export class App {
   readonly model = new Model();
@@ -76,10 +82,7 @@ export class App {
       },
       onJump: (id) => void go(this, id).catch((error) => this.fail(error)),
       onCopyMenu: (button) => showDetailCopies(this, button),
-      onParent: () => {
-        this.viewing.choose();
-        this.viewing.report();
-      },
+      onParent: () => this.viewing.chooseNow(),
       onLines: () => this.viewing.chooseLines(),
     });
     listenCopies(this);
@@ -137,12 +140,9 @@ export class App {
     return this.choose(() => this.#open(place, false));
   }
 
-  /**
-   * 選んだことに数えずに開く。choose の中で、いくつかの場所を試すのに使う。
-   * チャットには、試し終えてから viewing.report で知らせる。
-   */
+  /** 選んだことに数えずに開く。choose の中で、いくつかの場所を試すのに使う。 */
   tryOpen(place: string): Promise<void> {
-    return this.#open(place, false, true);
+    return this.#open(place, false);
   }
 
   /** セッションの場所にあるリポジトリを開く。 */
@@ -174,11 +174,7 @@ export class App {
     return this.#chosen > since;
   }
 
-  async #open(
-    place: string,
-    following: boolean,
-    isTrial = false,
-  ): Promise<void> {
+  async #open(place: string, following: boolean): Promise<void> {
     const opening = ++this.openings;
     const { path, web, bare } = await request<OpenedRepository>(
       "/open",
@@ -203,8 +199,7 @@ export class App {
     this.toolbar.filter = this.model.filter;
     this.show(false);
     this.#updates.watch(path);
-    if (!isTrial) this.viewing.report();
-    this.writeLocation(following);
+    this.locate(following);
     await this.listRepositories();
   }
 
@@ -222,36 +217,37 @@ export class App {
     else this.detail.hide();
   }
 
-  /** @param isPointed Claude が指した場所か。チャットに添えるものを変えない */
+  /** 選んでいるのが、Claude が指した場所か。 */
+  #isPointed = false;
+
   select(
     selection: Selection | null,
     replace = false,
-    isPointed = false,
+    origin: Origin = "user",
   ): void {
     this.actions += 1;
     this.graph.select(selection);
     this.#showDetail();
-    if (!isPointed) this.viewing.choose();
+    if (origin !== "kept") this.#isPointed = origin === "claude";
+    if (origin === "user") this.viewing.chooseNow();
+    else if (origin === "url") this.viewing.choose();
     this.locate(replace);
   }
 
   get location(): Location {
     const { repository, ref, filter } = this.model;
     const { id = null, from = null } = this.graph.selection ?? {};
-    return { repository, ref, commit: id, from, ...filter };
+    const pointed = id !== null && this.#isPointed;
+    return { repository, ref, commit: id, from, pointed, ...filter };
   }
 
   /** 見ている場所を、チャットに知らせて URL に書く。 */
   locate(replace: boolean): void {
     this.viewing.report();
-    this.writeLocation(replace);
-  }
-
-  writeLocation(replace: boolean): void {
     if (this.isRestoring) return;
     setTakoLocation(writeLocation(this.location), { replace });
   }
 
-  /** URL の場所に合わせている間は、URL を書き換えず、チャットにも知らせない。 */
+  /** URL の場所に合わせている間は、URL を書き換えない。 */
   isRestoring = false;
 }

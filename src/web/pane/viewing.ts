@@ -13,17 +13,34 @@ export class Viewing {
   #attached: TakoSelection | null = null;
   #reported = "";
 
+  /** 終わるまで知らせない処理の数。 */
+  #holds = 0;
+
   constructor(private readonly app: App) {}
 
-  /** 利用者が、コミット、範囲、比べる親のどれかを選んだ。 */
+  /** run の途中の場所を知らせない。利用者が選んだものは、途中でもすぐに知らせる。 */
+  async hold<T>(run: () => Promise<T>): Promise<T> {
+    this.#holds += 1;
+    try {
+      return await run();
+    } finally {
+      this.#holds -= 1;
+      this.report();
+    }
+  }
+
+  /** 選んでいるコミット、範囲、比べる親を、チャットに添える。 */
   choose(): void {
-    const { rows } = this.app.model;
     const { asked } = this.app.detail;
     const text =
-      asked && !asked.from
-        ? rows.commits[rows.indexOf(asked.id)]?.subject
-        : undefined;
+      asked && !asked.from ? this.app.model.subjectOf(asked.id) : undefined;
     this.#attached = asked && selectionOf(asked, { text });
+  }
+
+  /** 利用者が、別の場所か比べる親を選んだ。 */
+  chooseNow(): void {
+    this.choose();
+    this.#send();
   }
 
   /** 利用者が、diff の行を選ぶか、選択を外した。 */
@@ -33,13 +50,16 @@ export class Viewing {
       this.#attached = selectionOf(asked, { lines: selected.lines });
     // コミットに戻すと、外したコミットの札がまた出る
     else if (this.#attached?.attributes.lines) this.#attached = null;
-    this.report();
+    this.#send();
   }
 
   report(): void {
+    // 途中の「何も選んでいない」を知らせると、tako は外した札を出し直す
+    if (this.#holds === 0) this.#send();
+  }
+
+  #send(): void {
     const { app } = this;
-    // 戻す途中の「何も選んでいない」を知らせると、tako は外した札を出し直す
-    if (app.isRestoring) return;
     if (!app.detail.place) this.#attached = null;
     const viewing = {
       cwd: app.isBare ? null : app.model.repository,

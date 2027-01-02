@@ -69,13 +69,15 @@ async function show(app: App, target: Target): Promise<boolean> {
     if (await app.model.refresh()) app.show(true);
     if (!(await loadAll(app, ids))) return false;
   }
-  app.select(selection, false, true);
+  app.select(selection, false, "claude");
   return true;
 }
 
 /** 対象のあるリポジトリを開いて選ぶ。どこにもなければ、出していたグラフに戻す。 */
 async function find(app: App, target: Target): Promise<boolean> {
   const { repository: shown, ref, filter, filtering } = app.model;
+  const { selection } = app.graph;
+  const { actions } = app;
   const { current } = app.repositories;
   // ツールは、指定がなければセッションのリポジトリを読む。ハッシュでない名前は、
   // 画面のリポジトリでは別のものを指しうる
@@ -91,6 +93,11 @@ async function find(app: App, target: Target): Promise<boolean> {
   if (shown && shown !== app.model.repository) {
     await app.tryOpen(shown);
     if (ref !== null || filtering) await showRef(app, ref, filter);
+    if (selection) {
+      const ends = [selection.id, selection.from].filter((id) => id !== null);
+      for (const id of ends) await app.model.loadUntil(id);
+      if (app.actions === actions) app.select(selection, true, "kept");
+    }
   }
   return false;
 }
@@ -101,9 +108,9 @@ export async function point(
 ): Promise<boolean> {
   const target = parseTarget(request.target);
   if (!target) return false;
-  const isFound = await app
-    .choose(() => find(app, target))
-    .finally(() => app.viewing.report());
+  const isFound = await app.viewing.hold(() =>
+    app.choose(() => find(app, target)),
+  );
   if (!isFound) return false;
   app.notice.clear("failure");
   if (target.path && !(await app.detail.openFile(target.path))) return false;
