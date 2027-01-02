@@ -223,15 +223,24 @@ export class App {
   }
 
   #reported = "";
+  #subject = { id: "", text: "" };
+
+  /** 選んだコミットの件名。一覧から消えても、前に読んだものを返す。 */
+  #subjectOf(id: string): string {
+    const { rows } = this.model;
+    const text = rows.commits[rows.indexOf(id)]?.subject;
+    if (text !== undefined) this.#subject = { id, text };
+    return this.#subject.id === id ? this.#subject.text : "";
+  }
 
   /** 見ているリポジトリと選んだ場所を、tako のチャットに知らせる。 */
   report(): void {
+    // 戻す途中の「何も選んでいない」を知らせると、tako は外した札を出し直す
+    if (this.isRestoring) return;
     const { asked, selected } = this.detail;
-    const { repository, rows } = this.model;
-    const subject = asked && rows.commits[rows.indexOf(asked.id)]?.subject;
-    const text = asked?.from ? "" : (subject ?? "");
+    const text = asked && !asked.from ? this.#subjectOf(asked.id) : "";
     const viewing = {
-      cwd: repository,
+      cwd: this.model.repository,
       selection: asked && selectionOf(asked, { text, lines: selected.lines }),
     };
     const reported = JSON.stringify(viewing);
@@ -247,6 +256,6 @@ export class App {
     setTakoLocation(writeLocation(this.location), { replace });
   }
 
-  /** URL の場所に合わせている間は、URL を書き換えない。 */
+  /** URL の場所に合わせている間は、URL を書き換えず、チャットにも知らせない。 */
   isRestoring = false;
 }

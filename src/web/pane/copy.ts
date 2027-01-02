@@ -58,7 +58,12 @@ async function placeCopies(
     id,
   }).catch(() => ({ message: null }));
   return [
-    [markItem({ repository, id, from }, { text: message ?? "" })],
+    [
+      markItem(
+        { repository, id, from: parent },
+        { text: parent ? "" : (message ?? "") },
+      ),
+    ],
     commitCopies({ id, message }, refs, web),
     parent ? rangeCopies(parent, id, web) : [],
   ];

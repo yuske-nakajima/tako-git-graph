@@ -836,6 +836,9 @@ describe("コピーと選び直し", () => {
     await vi.waitFor(() => expect(items()[0]).toBe(merge));
     expect(items()).toContain("merge");
     expect(items()).toContain(`${other}..${merge}`);
+    expect(marks()).toMatchObject([
+      { attributes: { from: other, commit: merge } },
+    ]);
   });
 
   it("メニューを待つ間に別の操作をしたら、開かない", async () => {
@@ -1359,5 +1362,45 @@ describe("チャットに知らせる場所", () => {
     expect(reported).toHaveLength(length);
     app.select(null);
     expect(reported.at(-1)?.selection).toBeNull();
+  });
+
+  it("絞り込みを外して一覧から消えても、題名を保つ", async () => {
+    const reported: TakoViewing[] = [];
+    viewing.mockImplementation((value: TakoViewing) => reported.push(value));
+    const app = await createApp();
+    const { git, ids } = manyCommits(2600);
+    await app.open(git.path);
+    const old = ids[2500] as string;
+    await filterBy(app, { text: old, path: "" });
+    await pick(app, old, false);
+    const before = reported.length;
+    expect(reported.at(-1)?.selection?.text).toBe("commit-99.");
+    await filterBy(app, { text: "", path: "" });
+    expect(reported).toHaveLength(before);
+  });
+
+  it("URL の場所を戻す間は知らせず、戻してから 1 度だけ知らせる", async () => {
+    const app = await createApp();
+    const git = TestRepository.create();
+    const id = git.commit("題名");
+    app.repositories = {
+      current: null,
+      directory: null,
+      repositories: [{ path: git.path, name: "demo", worktree: false }],
+    };
+    const reported: TakoViewing[] = [];
+    viewing.mockImplementation((value: TakoViewing) => reported.push(value));
+    await createRestore(app)(
+      writeLocation({
+        repository: git.path,
+        ref: null,
+        commit: id,
+        from: null,
+        text: "",
+        path: "",
+      }),
+    );
+    expect(reported).toHaveLength(1);
+    expect(reported[0]?.selection?.attributes).toMatchObject({ commit: id });
   });
 });

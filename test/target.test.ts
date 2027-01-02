@@ -12,7 +12,14 @@ it.each([
   expect(parseTarget(JSON.stringify(target))).toEqual(target);
 });
 
+it("印の属性と同じ、文字の changes も読む", () => {
+  const text = '{"changes":"true","path":"src/a.ts"}';
+  expect(parseTarget(text)).toEqual({ changes: true, path: "src/a.ts" });
+});
+
 it.each([
+  '{"changes":"false","path":"a"}',
+  '{"changes":1,"path":"a"}',
   "",
   "abc",
   "null",
