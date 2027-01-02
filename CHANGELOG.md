@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/yuske-nakajima/tako-git-graph/compare/v0.5.0...v0.6.0) (2027-01-02)
+
+
+### Features
+
+* 選んだ場所を tako のチャットに添える ([#10](https://github.com/yuske-nakajima/tako-git-graph/issues/10)) ([ad10734](https://github.com/yuske-nakajima/tako-git-graph/commit/ad107342995f89617de1e790e5f3eb78d1400014))
+
 ## [0.5.0](https://github.com/yuske-nakajima/tako-git-graph/compare/v0.4.0...v0.5.0) (2027-01-01)
 
 

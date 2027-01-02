@@ -1,6 +1,6 @@
 {
   "name": "@yuske-nakajima/tako-git-graph",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A git graph for tako: see how commits connect, read their diffs, and point at them with Claude.",
   "type": "module",
   "license": "MIT",
