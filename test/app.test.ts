@@ -1358,7 +1358,7 @@ describe("チャットに知らせる場所", () => {
     });
     app.select({ id, from: null });
     const { length } = reported;
-    app.report();
+    app.viewing.report();
     expect(reported).toHaveLength(length);
     app.select(null);
     expect(reported.at(-1)?.selection).toBeNull();
@@ -1402,5 +1402,136 @@ describe("チャットに知らせる場所", () => {
     );
     expect(reported).toHaveLength(1);
     expect(reported[0]?.selection?.attributes).toMatchObject({ commit: id });
+  });
+
+  const record = () => {
+    const reported: TakoViewing[] = [];
+    viewing.mockImplementation((value: TakoViewing) => reported.push(value));
+    return reported;
+  };
+  const openAt = async (...repositories: TestRepository[]) => {
+    const app = await createApp();
+    app.repositories = {
+      current: null,
+      directory: null,
+      repositories: repositories.map(({ path }) => ({
+        path,
+        name: "demo",
+        worktree: false,
+      })),
+    };
+    return app;
+  };
+  const at = (repository: string, commit: string | null, text = "") =>
+    writeLocation({
+      repository,
+      ref: null,
+      commit,
+      from: null,
+      text,
+      path: "",
+    });
+
+  it("URL の場所を戻す途中で失敗しても、替わったリポジトリを知らせる", async () => {
+    const [a, b] = [TestRepository.create(), TestRepository.create()];
+    const id = a.commit("a");
+    b.commit("b");
+    const reported = record();
+    const app = await openAt(a, b);
+    await app.open(a.path);
+    app.select({ id, from: null });
+    app.repositories.repositories = [
+      { path: b.path, name: "b", worktree: false },
+    ];
+    app.listRepositories = () => Promise.reject(new Error("down"));
+    await expect(createRestore(app)(at(b.path, null))).rejects.toThrow();
+    expect(reported.at(-1)).toEqual({ cwd: b.path, selection: null });
+  });
+
+  it("diff の行の選択を外しただけで、コミットを添え直さない", async () => {
+    const git = TestRepository.create();
+    git.write("a.txt", "1\n");
+    git.git("add", "a.txt");
+    const id = git.commit("題名");
+    const reported = record();
+    const app = await openAt(git);
+    await app.open(git.path);
+    app.select({ id, from: null });
+    await app.detail.openFile("a.txt");
+    const line = await vi.waitFor(() => {
+      const found = document.querySelectorAll("#detail .line")[1];
+      if (!found) throw new Error("行がない");
+      return found;
+    });
+    const change = () => document.dispatchEvent(new Event("selectionchange"));
+    const { length } = reported;
+    change();
+    expect(reported).toHaveLength(length);
+    window.getSelection()?.selectAllChildren(line);
+    change();
+    expect(reported.at(-1)?.selection?.attributes.lines).toBe("1");
+    window.getSelection()?.removeAllRanges();
+    change();
+    expect(reported.at(-1)?.selection).toBeNull();
+    app.select({ id, from: null });
+    expect(reported.at(-1)?.selection?.text).toBe("題名");
+  });
+
+  it("絞り込みの外のコミットを URL から開いて絞り込みを外しても、添え直さない", async () => {
+    const git = TestRepository.create();
+    const id = git.commit("first");
+    git.commit("second");
+    const app = await openAt(git);
+    const reported = record();
+    await createRestore(app)(at(git.path, id, "second"));
+    expect(reported.at(-1)?.selection?.attributes.commit).toBe(id);
+    const { length } = reported;
+    await filterBy(app, { text: "", path: "" });
+    expect(reported).toHaveLength(length);
+  });
+
+  it("Claude が指した場所で、利用者が選んだものを置き換えない", async () => {
+    const [a, b] = [TestRepository.create(), TestRepository.create()];
+    const mine = a.commit("mine");
+    const pointed = a.commit("pointed");
+    const other = b.commit("other");
+    const reported = record();
+    const app = await openAt(a, b);
+    await app.open(a.path);
+    const { point } = await import("../src/web/pane/point.js");
+    const pointTo = (target: object) =>
+      point(app, {
+        kind: "navigate",
+        target: JSON.stringify(target),
+        style: "pulse",
+        message: null,
+      } as Parameters<typeof point>[1]);
+    expect(await pointTo({ commit: pointed })).toBe(true);
+    expect(reported.at(-1)?.selection).toBeNull();
+    app.select({ id: mine, from: null });
+    expect(await pointTo({ commit: pointed })).toBe(true);
+    expect(app.graph.selection?.id).toBe(pointed);
+    expect(reported.at(-1)?.selection?.attributes.commit).toBe(mine);
+    const since = reported.length;
+    expect(await pointTo({ repository: b.path, commit: other })).toBe(true);
+    expect(reported.at(-1)).toMatchObject({
+      cwd: b.path,
+      selection: { attributes: { commit: mine } },
+    });
+    expect(reported.slice(since).every(({ selection }) => selection)).toBe(
+      true,
+    );
+  });
+
+  it("bare リポジトリでは、git のディレクトリーを作業の場所にしない", async () => {
+    const [source, parent] = [TestRepository.create(), TestRepository.create()];
+    source.commit("a");
+    const bare = path.join(parent.path, "proj", ".git");
+    source.git("clone", "--quiet", "--bare", source.path, bare);
+    const reported = record();
+    const app = await openAt();
+    await app.open(bare);
+    expect(app.model.repository).not.toBeNull();
+    expect(reported.at(-1)?.cwd).toBeNull();
   });
 });

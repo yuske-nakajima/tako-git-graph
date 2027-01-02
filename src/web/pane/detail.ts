@@ -15,8 +15,10 @@ import { SelectedText } from "./selected-text.js";
 export interface DetailHandlers {
   onClose: () => void;
   onJump: (id: string) => void;
-  /** 比べる親か、選んだ行が変わった。 */
-  onChange: () => void;
+  /** 比べる親を選び直した。 */
+  onParent: () => void;
+  /** diff の行を選ぶか、選択を外した。 */
+  onLines: () => void;
   /** コピーのメニューを、押したボタンの下に開く。 */
   onCopyMenu: (button: HTMLElement) => void;
 }
@@ -46,7 +48,7 @@ export class Detail {
   #loading: Promise<void> = Promise.resolve();
 
   constructor(private readonly handlers: DetailHandlers) {
-    this.selected = new SelectedText(handlers.onChange);
+    this.selected = new SelectedText(handlers.onLines);
     this.#panel.setAttribute("aria-label", messages.detail);
     this.#panel.append(
       element(
@@ -183,7 +185,7 @@ export class Detail {
       this.selected.reset();
       this.#files = new Files(list, { repository, from, to: id }, new Set());
       old.element.replaceWith(this.#files.element);
-      this.handlers.onChange();
+      this.handlers.onParent();
     });
     return element("label", {}, `${messages.compareWith} `, select);
   }

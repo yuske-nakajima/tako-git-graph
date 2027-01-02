@@ -69,7 +69,7 @@ async function show(app: App, target: Target): Promise<boolean> {
     if (await app.model.refresh()) app.show(true);
     if (!(await loadAll(app, ids))) return false;
   }
-  app.select(selection);
+  app.select(selection, false, true);
   return true;
 }
 
@@ -100,7 +100,11 @@ export async function point(
   request: TakoPointRequest,
 ): Promise<boolean> {
   const target = parseTarget(request.target);
-  if (!target || !(await app.choose(() => find(app, target)))) return false;
+  if (!target) return false;
+  const isFound = await app
+    .choose(() => find(app, target))
+    .finally(() => app.viewing.report());
+  if (!isFound) return false;
   app.notice.clear("failure");
   if (target.path && !(await app.detail.openFile(target.path))) return false;
   const { selection, camera } = app.graph;

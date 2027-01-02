@@ -66,6 +66,7 @@ describe("チャットに添える内容", () => {
     });
     expect(label.length).toBeLessThanOrEqual(TAKO_REFERENCE_LIMIT.label);
     expect(isTakoReferenceAttributes(attributes)).toBe(true);
+    expect(attributes.overflow).toBe("file");
     expect(text).toBe(`file: ${path}\n a\n+b`);
   });
 

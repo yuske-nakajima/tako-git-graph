@@ -7,9 +7,11 @@ export class SelectedText {
 
   constructor(onChange: () => void) {
     document.addEventListener("selectionchange", () => {
+      const before = this.lines;
       this.#live = selectedLines();
       if (this.#live) this.#kept = null;
-      onChange();
+      // 別の場所に移って消えた選択は、利用者が外したものではない
+      if (before || this.#live) onChange();
     });
     document.addEventListener("pointerdown", () => {
       if (!this.#kept) return;

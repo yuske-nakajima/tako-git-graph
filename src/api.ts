@@ -104,6 +104,7 @@ export function createApi({
         return {
           path: directory,
           web: await readWeb(directory).catch(() => null),
+          bare: repository.bare,
         } satisfies OpenedRepository;
       case "/graph":
         return history.start(

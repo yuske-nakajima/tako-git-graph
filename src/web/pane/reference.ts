@@ -50,13 +50,18 @@ export function selectionOf(
     place,
     ...(file ? [`${nameOf(file)}${lines ? `:${values.lines}` : ""}`] : []),
   ].join(" ");
+  const moved = entries.filter((entry) => !fits(entry));
   return {
     label: label.slice(0, TAKO_REFERENCE_LIMIT.label),
-    attributes: Object.fromEntries(entries.filter(fits)),
+    attributes: {
+      ...Object.fromEntries(entries.filter(fits)),
+      // 本文に元からある「file: …」と、移した値を見分けられるようにする
+      ...(moved.length > 0
+        ? { overflow: moved.map(([name]) => name).join(" ") }
+        : {}),
+    },
     text: [
-      ...entries
-        .filter((entry) => !fits(entry))
-        .map(([name, value]) => `${name}: ${value}`),
+      ...moved.map(([name, value]) => `${name}: ${value}`),
       ...(lines?.lines ?? (text ? [text.trimEnd()] : [])),
     ].join("\n"),
   };

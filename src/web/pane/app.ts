@@ -1,7 +1,4 @@
-import {
-  reportTakoViewing,
-  setTakoLocation,
-} from "@yuske-nakajima/tako-plugin-kit";
+import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
 import {
   CHANGES_ID,
   type OpenedRepository,
@@ -18,13 +15,13 @@ import { type Location, writeLocation } from "./location.js";
 import { Model } from "./model.js";
 import { Notice } from "./notice.js";
 import { placeOf, type Selection } from "./place.js";
-import { selectionOf } from "./reference.js";
 import { reasonOf, request } from "./request.js";
 import { emptyText, statusText } from "./status.js";
 import type { Toolbar } from "./toolbar.js";
 import { go, pick } from "./travel.js";
 import { Updates } from "./updates.js";
 import { showSelected } from "./view.js";
+import { Viewing } from "./viewing.js";
 
 /** グラフ、詳細、上の欄をつなぐ。 */
 export class App {
@@ -34,6 +31,9 @@ export class App {
   readonly toolbar: Toolbar;
   /** 開いているリポジトリの GitHub の場所。 */
   web: string | null = null;
+  /** 開いているリポジトリに、作業ツリーがないか。 */
+  isBare = false;
+  readonly viewing = new Viewing(this);
   readonly #list = need("list");
   readonly notice = new Notice();
   readonly #empty = need("empty");
@@ -76,7 +76,11 @@ export class App {
       },
       onJump: (id) => void go(this, id).catch((error) => this.fail(error)),
       onCopyMenu: (button) => showDetailCopies(this, button),
-      onChange: () => this.report(),
+      onParent: () => {
+        this.viewing.choose();
+        this.viewing.report();
+      },
+      onLines: () => this.viewing.chooseLines(),
     });
     listenCopies(this);
     this.toolbar = createToolbar(this);
@@ -130,12 +134,15 @@ export class App {
 
   /** 利用者か URL が選んだリポジトリを開く。 */
   open(place: string): Promise<void> {
-    return this.choose(() => this.tryOpen(place));
+    return this.choose(() => this.#open(place, false));
   }
 
-  /** 選んだことに数えずに開く。choose の中で、いくつかの場所を試すのに使う。 */
+  /**
+   * 選んだことに数えずに開く。choose の中で、いくつかの場所を試すのに使う。
+   * チャットには、試し終えてから viewing.report で知らせる。
+   */
   tryOpen(place: string): Promise<void> {
-    return this.#open(place, false);
+    return this.#open(place, false, true);
   }
 
   /** セッションの場所にあるリポジトリを開く。 */
@@ -167,9 +174,13 @@ export class App {
     return this.#chosen > since;
   }
 
-  async #open(place: string, following: boolean): Promise<void> {
+  async #open(
+    place: string,
+    following: boolean,
+    isTrial = false,
+  ): Promise<void> {
     const opening = ++this.openings;
-    const { path, web } = await request<OpenedRepository>(
+    const { path, web, bare } = await request<OpenedRepository>(
       "/open",
       { repository: place },
       { method: "POST" },
@@ -185,13 +196,15 @@ export class App {
       return;
     }
     this.web = web;
+    this.isBare = bare;
     this.notice.clear("failure");
     this.graph.selection = null;
     this.detail.hide();
     this.toolbar.filter = this.model.filter;
     this.show(false);
     this.#updates.watch(path);
-    this.locate(following);
+    if (!isTrial) this.viewing.report();
+    this.writeLocation(following);
     await this.listRepositories();
   }
 
@@ -209,10 +222,16 @@ export class App {
     else this.detail.hide();
   }
 
-  select(selection: Selection | null, replace = false): void {
+  /** @param isPointed Claude が指した場所か。チャットに添えるものを変えない */
+  select(
+    selection: Selection | null,
+    replace = false,
+    isPointed = false,
+  ): void {
     this.actions += 1;
     this.graph.select(selection);
     this.#showDetail();
+    if (!isPointed) this.viewing.choose();
     this.locate(replace);
   }
 
@@ -222,36 +241,13 @@ export class App {
     return { repository, ref, commit: id, from, ...filter };
   }
 
-  #reported = "";
-  #subject = { id: "", text: "" };
-
-  /** 選んだコミットの件名。一覧から消えても、前に読んだものを返す。 */
-  #subjectOf(id: string): string {
-    const { rows } = this.model;
-    const text = rows.commits[rows.indexOf(id)]?.subject;
-    if (text !== undefined) this.#subject = { id, text };
-    return this.#subject.id === id ? this.#subject.text : "";
-  }
-
-  /** 見ているリポジトリと選んだ場所を、tako のチャットに知らせる。 */
-  report(): void {
-    // 戻す途中の「何も選んでいない」を知らせると、tako は外した札を出し直す
-    if (this.isRestoring) return;
-    const { asked, selected } = this.detail;
-    const text = asked && !asked.from ? this.#subjectOf(asked.id) : "";
-    const viewing = {
-      cwd: this.model.repository,
-      selection: asked && selectionOf(asked, { text, lines: selected.lines }),
-    };
-    const reported = JSON.stringify(viewing);
-    if (reported === this.#reported) return;
-    this.#reported = reported;
-    reportTakoViewing(viewing);
-  }
-
   /** 見ている場所を、チャットに知らせて URL に書く。 */
   locate(replace: boolean): void {
-    this.report();
+    this.viewing.report();
+    this.writeLocation(replace);
+  }
+
+  writeLocation(replace: boolean): void {
     if (this.isRestoring) return;
     setTakoLocation(writeLocation(this.location), { replace });
   }

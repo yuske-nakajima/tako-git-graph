@@ -45,7 +45,8 @@ A message can start with a block that the user attached or pasted:
 
 - `repository` and `commit` are always there, except that uncommitted changes have `changes="true"` instead of `commit`. A range also has `from`
 - `file` and `lines` are there when the user selected a file or diff lines. `side="old"` means the line numbers are from before the change
-- The body is the commit message or the selected diff lines. A value that is too long for an attribute is at the top of the body, as `file: …`
+- The body is the commit message or the selected diff lines
+- `overflow` names the values that are too long for an attribute, such as `overflow="file"`. Only then, the body starts with one line for each of them, such as `file: …`
 
 Read that place with the tools before you answer. To open it again, pass `repository`, `commit`, and `from` to the target under the same names, and `file` as `path`. For uncommitted changes, pass `"changes":true`, as in `{"repository":"/srv/projects/example","changes":true,"path":"src/index.ts"}`.
 

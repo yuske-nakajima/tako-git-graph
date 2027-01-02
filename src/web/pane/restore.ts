@@ -63,9 +63,12 @@ export function createRestore(
       app.isRestoring = true;
       try {
         await openLocation(app, text, isLatest);
-      } finally {
+      } catch (error) {
         app.isRestoring = false;
+        app.viewing.report();
+        throw error;
       }
+      app.isRestoring = false;
       // 待つ間の操作と、開けなかった場所を、URL に合わせる
       if (isLatest() && app.model.repository) app.locate(true);
     });

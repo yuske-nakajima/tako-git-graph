@@ -22,7 +22,7 @@ Open the "Git Graph" tab at the top of tako. It shows the repository in the conv
 - Press the repository name at the top left to switch to another one. The list has the worktrees and repositories in the conversation's directory, the ones you opened or used in earlier conversations, and the ones in the same parent folder. Search by name, path, or branch, or type an absolute path
 - The second box shows what the graph covers. Pick a branch or tag to see only the commits you can reach from it, down to the first one, and pick "All branches" at the top to see everything again. Searches look only in the graph you are viewing. Nothing is checked out. Going to a commit outside the graph switches back to all branches. The current branch has a check mark, names are folded at each `/`, version tags are folded by major version, and you can search by name
 - Right-click a commit, a file, or a diff line to copy its hash, message, branch, path, or location such as `a1b2c3d4:src/api.ts:42-50`. Select diff text first to copy a range of lines. "For Claude" copies the place with a mark that any Claude session, such as one in your terminal, can use to open the same place. If `origin` is on GitHub, you can copy a link too, which works once the commit is pushed
-- Select a commit or diff lines, and a chip appears above the message box of tako's chat. The place goes along with the message you send
+- Select a commit or diff lines, and a chip appears above the message box of tako's chat. The place goes along with the message you send. Places that Claude points at are not attached
 
 | To | Mouse | Keyboard (in the list) |
 | --- | --- | --- |
