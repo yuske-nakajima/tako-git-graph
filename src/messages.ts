@@ -128,6 +128,8 @@ export interface OpenedRepository {
   path: string;
   /** GitHub の場所。origin が GitHub でなければ null。 */
   web: string | null;
+  /** 作業ツリーがなく、path が git のディレクトリーか。 */
+  bare: boolean;
 }
 
 export interface RepositoryList {

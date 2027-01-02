@@ -5,10 +5,10 @@ import {
   type FileList,
 } from "../../messages.js";
 import { messages } from "../language.js";
-import type { Place } from "./ask.js";
 import { describeCommit } from "./describe.js";
 import { element, shortId } from "./dom.js";
 import { Files } from "./files.js";
+import type { Place } from "./place.js";
 import { request } from "./request.js";
 
 export interface ContentHandlers {

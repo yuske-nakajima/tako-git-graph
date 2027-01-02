@@ -32,7 +32,10 @@ export function parseTarget(text: string): Target | null {
     if (typeof item !== "string" || item === "") return null;
     target[name] = item;
   }
-  if (value.changes === true) target.changes = true;
+  // 印の属性は文字なので、"true" も同じ意味に読む
+  const { changes = false } = value;
+  if (changes === true || changes === "true") target.changes = true;
+  else if (changes !== false) return null;
   const places = [target.commit, target.branch, target.changes].filter(Boolean);
   if (places.length > 1 || (places.length === 0 && !target.path)) return null;
   if (target.from && !target.commit) return null;

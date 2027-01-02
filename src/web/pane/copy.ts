@@ -1,7 +1,6 @@
 import { CHANGES_ID } from "../../messages.js";
 import { messages } from "../language.js";
 import type { App } from "./app.js";
-import type { Place } from "./ask.js";
 import {
   type CopyItem,
   commitCopies,
@@ -14,7 +13,8 @@ import { contentOf, lineAt, selectedLines, selectedRows } from "./diff.js";
 import { need } from "./dom.js";
 import type { Files } from "./files.js";
 import { showCopyMenu } from "./menu.js";
-import { placeOf } from "./place.js";
+import { type Place, placeOf } from "./place.js";
+import { markOf, selectionOf } from "./reference.js";
 import { request } from "./request.js";
 
 interface Point {
@@ -31,6 +31,17 @@ function below(target: Element): Point {
 const pointOf = ({ clientX, clientY }: MouseEvent, target: Element): Point =>
   clientX !== 0 || clientY !== 0 ? { x: clientX, y: clientY } : below(target);
 
+function markItem(
+  place: Place,
+  contents: Parameters<typeof selectionOf>[1] = {},
+): CopyItem {
+  const { mark, markLines, markFile } = messages.copies;
+  return {
+    label: contents.lines ? markLines : contents.file ? markFile : mark,
+    text: markOf(selectionOf(place, contents)),
+  };
+}
+
 /** コミットか範囲の項目。コミットの変更を親と比べていれば、その範囲も添える。 */
 async function placeCopies(
   app: App,
@@ -38,7 +49,8 @@ async function placeCopies(
   parent: string | null,
 ): Promise<CopyItem[][]> {
   const { web } = app;
-  if (from) return [rangeCopies(from, id, web)];
+  if (from)
+    return [[markItem({ repository, id, from })], rangeCopies(from, id, web)];
   const refs = app.model.info?.refs ?? [];
   // 一覧には件名しかない。読めなくても、ほかの項目は写せる
   const { message } = await request<{ message: string | null }>("/message", {
@@ -46,6 +58,12 @@ async function placeCopies(
     id,
   }).catch(() => ({ message: null }));
   return [
+    [
+      markItem(
+        { repository, id, from: parent },
+        { text: parent ? "" : (message ?? "") },
+      ),
+    ],
     commitCopies({ id, message }, refs, web),
     parent ? rangeCopies(parent, id, web) : [],
   ];
@@ -80,7 +98,7 @@ function linesOf(
   files: Files,
   target: Element,
   sides: Sides,
-  web: string | null,
+  { web, detail }: App,
 ): CopyItem[] {
   const file = files.fileOf(target);
   if (!file) return [];
@@ -92,6 +110,7 @@ function linesOf(
   if (!lines) return [];
   const text = contentOf(lines);
   return [
+    ...(detail.asked ? [markItem(detail.asked, { lines })] : []),
     ...lineCopies(file, lines, sides, web),
     ...(text ? [{ label: messages.copies.content, text }] : []),
   ];
@@ -99,7 +118,7 @@ function linesOf(
 
 /** ファイルと、その diff の行のメニュー。 */
 function showFile(app: App, target: Element, point: Point): boolean {
-  const { files } = app.detail;
+  const { files, asked } = app.detail;
   const file = files?.fileOf(target);
   if (!files || !file) return false;
   // コミット前の変更は、HEAD と比べている
@@ -108,7 +127,13 @@ function showFile(app: App, target: Element, point: Point): boolean {
     : { old: app.model.info?.head.commit ?? null, new: null };
   cancel();
   showCopyMenu(
-    [linesOf(files, target, sides, app.web), fileCopies(file, sides, app.web)],
+    [
+      linesOf(files, target, sides, app),
+      [
+        ...(asked ? [markItem(asked, { file: file.path })] : []),
+        ...fileCopies(file, sides, app.web),
+      ],
+    ],
     point,
   );
   return true;

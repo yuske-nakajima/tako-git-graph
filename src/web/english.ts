@@ -58,6 +58,9 @@ export const ENGLISH: typeof JAPANESE = {
   copyHash: "Copy hash",
   copyMenu: "Choose what to copy",
   copies: {
+    mark: "For Claude, with its location",
+    markLines: "Lines for Claude, with their location",
+    markFile: "File for Claude, with its location",
     hash: "Hash",
     shortHash: "Short hash",
     message: "Message",
@@ -89,23 +92,7 @@ export const ENGLISH: typeof JAPANESE = {
   binary: "Binary",
   noDiff: "The contents did not change.",
   diffTruncated: "This diff is long, so only the beginning is shown.",
-  askPlaceholder: "Your question (optional)",
-  ask: "Ask about this",
-  askHint: "Select lines in a diff to send them too.",
-  askKept: (path, lines) =>
-    `The lines you selected will be sent too: ${path}, ${lines}`,
-  asked: "Sent to the conversation.",
-  notSent:
-    "Could not send to the conversation. Open a session in tako and send it again.",
-  askDefault: "Tell me about this.",
-  askContext: "Selected in git-graph",
-  askRepository: "Repository",
-  askCommit: "Commit",
-  askRange: "Range",
-  askChanges: "Uncommitted changes",
-  askFile: "File",
-  askLines: (side, from, to) =>
-    `${from === to ? `line ${from}` : `lines ${from}-${to}`} ${side === "old" ? "before" : "after"} the change`,
+  uncommitted: "Uncommitted changes",
   statuses: {
     added: "Added",
     modified: "Modified",

@@ -1,5 +1,12 @@
-import type { Place } from "./ask.js";
 import type { Model } from "./model.js";
+
+export interface Place {
+  repository: string;
+  /** コミットか、範囲の終わり。 */
+  id: string;
+  /** 範囲の始まり。 */
+  from: string | null;
+}
 
 export interface Selection {
   id: string;

@@ -2,7 +2,7 @@
 
 [日本語](./README.ja.md)
 
-See your git history as a graph beside the conversation, read diffs, and point at commits together with Claude. A plugin for [tako](https://github.com/yuske-nakajima/tako), a local app that runs Claude sessions and adds views to them.
+See your git history as a graph, read diffs, and point at commits together with Claude. A plugin for [tako](https://github.com/yuske-nakajima/tako), a local app that runs Claude sessions and adds views to them.
 
 ## Install
 
@@ -10,19 +10,19 @@ See your git history as a graph beside the conversation, read diffs, and point a
 npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-git-graph.git
 ```
 
-It needs `git` on your PATH. The pane does not open on Windows.
+It needs tako 0.13.0 or later and `git` on your PATH. The pane does not open on Windows.
 
 ## The graph
 
-Open "Git Graph" from tako's sidebar. It shows the repository in the session's working directory: every branch, remote branch, and tag, HEAD, and uncommitted changes on top. Opening another session switches to its repository. It follows the repository as it changes and keeps your place.
+Open the "Git Graph" tab at the top of tako. It shows the repository in the conversation's working directory: every branch, remote branch, and tag, HEAD, and uncommitted changes on top. Opening another conversation switches to its repository. It follows the repository as it changes and keeps your place.
 
 - Select a commit to read its message, author, date, changed files, and diffs
 - Shift-click another commit to compare the two
 - Narrow the list by message, author, or hash, or by a file's path
-- Press the repository name at the top left to switch to another one. The list has the worktrees and repositories in the session's directory, the ones you opened or used in earlier sessions, and the ones in the same parent folder. Search by name, path, or branch, or type an absolute path
+- Press the repository name at the top left to switch to another one. The list has the worktrees and repositories in the conversation's directory, the ones you opened or used in earlier conversations, and the ones in the same parent folder. Search by name, path, or branch, or type an absolute path
 - The second box shows what the graph covers. Pick a branch or tag to see only the commits you can reach from it, down to the first one, and pick "All branches" at the top to see everything again. Searches look only in the graph you are viewing. Nothing is checked out. Going to a commit outside the graph switches back to all branches. The current branch has a check mark, names are folded at each `/`, version tags are folded by major version, and you can search by name
-- Right-click a commit, a file, or a diff line to copy its hash, message, branch, path, or location such as `a1b2c3d4:src/api.ts:42-50`. Select diff text first to copy a range of lines. If `origin` is on GitHub, you can copy a link too, which works once the commit is pushed
-- Type a question under a commit and press "Ask about this" to send it to the conversation. Select diff lines first to send them too
+- Right-click a commit, a file, or a diff line to copy its hash, message, branch, path, or location such as `a1b2c3d4:src/api.ts:42-50`. Select diff text first to copy a range of lines. "For Claude" copies the place with a mark that any Claude session, such as one in your terminal, can use to open the same place. If `origin` is on GitHub, you can copy a link too, which works once the commit is pushed
+- Select a commit or diff lines, and a chip appears above the message box of tako's chat. The place goes along with the message you send. Places that Claude points at are not attached
 
 | To | Mouse | Keyboard (in the list) |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ npx @yuske-nakajima/tako plugin link .dev-plugin
 ```
 
 `dev:plugin` builds the plugin and writes a copy that runs your local build. After a change, run it again and restart tako.
+`pnpm run dev:catalog` shows samples of the UI parts at `http://127.0.0.1:6401`.
 See [docs/releasing.md](./docs/releasing.md) (Japanese) for releases.
 
 This is not an official Anthropic product and is not affiliated with Anthropic.

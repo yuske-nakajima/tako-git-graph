@@ -40,6 +40,7 @@
     "check": "biome check .",
     "check:plugin": "pnpm run build && tako-plugin-check .",
     "check:public": "node scripts/public-check/cli.mjs file",
+    "dev:catalog": "vite --mode catalog --host 127.0.0.1 --port 6401 --strictPort",
     "dev:plugin": "pnpm run build && node scripts/dev-plugin.mjs",
     "format": "biome check --write .",
     "prepare": "git config --local core.hooksPath .githooks",
@@ -49,7 +50,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
-    "@yuske-nakajima/tako-plugin-kit": "0.9.0",
+    "@yuske-nakajima/tako-plugin-kit": "0.11.0",
     "p5": "2.4.0",
     "zod": "4.6.7"
   },
